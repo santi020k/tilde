@@ -1,0 +1,4 @@
+# Words the upstream lists lack. Built into `rust`.
+hexdigit
+peekable
+rfind

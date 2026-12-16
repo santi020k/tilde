@@ -1,0 +1,22 @@
+ignore-patterns = ['"(?:nrtabf|abcdefg)[^"]+"']
+words = ["c2patool", "pbxproj", "quiubo", "rsplit", "santi"]
+
+[files]
+exclude = ["THIRD_PARTY.md", "dictionaries/"]
+
+# Misspellings and word parts that the code and its tests mention on purpose.
+[[overrides]]
+files = ["src/", "tests/"]
+words = [
+  "doesn",
+  "ized",
+  "pageqwxzy",
+  "prefrences",
+  "qwxzy",
+  "qxtool",
+  "recieve",
+  "último",
+  "wrods",
+  "zz2qxtool",
+  "zzqx",
+]

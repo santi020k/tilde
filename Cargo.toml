@@ -1,0 +1,36 @@
+[package]
+name = "tilde"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A fast spell checker for source code and documentation"
+license = "MIT"
+repository = "https://github.com/santi020k/tilde"
+readme = "README.md"
+publish = false
+keywords = ["spelling", "spellcheck", "lint", "ci"]
+categories = ["command-line-utilities", "development-tools"]
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+flate2 = "1.1"
+fst = "0.4"
+ignore = "0.4"
+regex = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.9"
+yaml_serde = "0.10.7"
+
+[dev-dependencies]
+tempfile = "3.20"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+panic = "abort"
+strip = "symbols"

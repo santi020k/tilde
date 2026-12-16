@@ -1,0 +1,21 @@
+# Words the upstream lists lack. Built into `software`.
+autoload
+barcode
+clippy
+codegen
+graphql
+hono
+iname
+keystore
+keystores
+knip
+linecap
+linejoin
+metafile
+noninteractive
+nosniff
+oauth
+postbuild
+predev
+prepush
+unlayered

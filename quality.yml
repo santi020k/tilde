@@ -1,0 +1,16 @@
+version: 1
+tools:
+  cargo-fmt: { enabled: true, required: true }
+  cargo-clippy: { enabled: true, required: true }
+tasks:
+  test:
+    name: Tests
+    command: cargo
+    args: [test, --locked]
+    required: true
+  spelling:
+    name: Tilde
+    command: cargo
+    args: [run, --quiet, --locked, --, check, --format, github]
+    parser: github-annotations
+    required: true
