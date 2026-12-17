@@ -170,16 +170,8 @@ pub fn compile(
 /// Compiles the word list of an installed language, with its accents required and without.
 pub fn compile_language(list: &[u8]) -> Result<[Vec<u8>; 2]> {
     let trie = Trie::parse(&decode(list.to_vec())?)?;
-    let sorted = |mut words: Vec<String>| {
-        words.sort_unstable();
-        words.dedup();
-        words
-    };
-    let compile = |words: &[String]| -> Result<Vec<u8>> {
-        Ok(fst::Set::from_iter(words)?.into_fst().into_inner())
-    };
-    // Some lists expand to millions of words, which sort much faster in place than in a tree.
-    let mut words: Vec<String> = Vec::new();
+    let mut strict = Batches::default();
+    let mut without_accents = Batches::default();
     trie.for_each_word(&mut |word| {
         // `~` marks a form without case or accents, `!` a forbidden word, and `+` a word part.
         if word.starts_with(['~', '!']) || word.contains(['+', '*']) {
@@ -187,18 +179,53 @@ pub fn compile_language(list: &[u8]) -> Result<[Vec<u8>; 2]> {
         }
         // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts
         // covers `lorsqu`, and spares the list every noun after every article.
-        let parts = word.split(|c: char| c == '\'' || !is_word_character(c));
-        words.extend(parts.filter(|part| !part.is_empty()).map(normalize));
+        for part in word.split(|c: char| c == '\'' || !is_word_character(c)) {
+            if part.is_empty() {
+                continue;
+            }
+            let part = normalize(part);
+            if !part.is_ascii() {
+                without_accents.push(part.chars().map(unaccented).collect());
+            }
+            strict.push(part);
+        }
     });
-    let mut words = sorted(words);
-    let strict = compile(&words)?;
-    let without_accents: Vec<_> = words
-        .iter()
-        .filter(|word| !word.is_ascii())
-        .map(|word| word.chars().map(unaccented).collect())
-        .collect();
-    words.extend(without_accents);
-    Ok([strict, compile(&sorted(words))?])
+    let strict = strict.finish()?;
+    without_accents.sets.push(fst::Set::new(strict.clone())?);
+    Ok([strict, without_accents.finish()?])
+}
+
+/// Sorts words into a set. Some lists expand to over a hundred million words, so full batches are
+/// compressed, and merged at the end without holding every word at once.
+#[derive(Default)]
+struct Batches {
+    words: Vec<String>,
+    sets: Vec<fst::Set<Vec<u8>>>,
+}
+
+impl Batches {
+    const SIZE: usize = 1 << 20;
+
+    fn push(&mut self, word: String) {
+        self.words.push(word);
+        if self.words.len() == Self::SIZE {
+            self.compress();
+        }
+    }
+
+    fn compress(&mut self) {
+        self.words.sort_unstable();
+        self.words.dedup();
+        let set = fst::Set::from_iter(self.words.drain(..)).expect("the words are sorted");
+        self.sets.push(set);
+    }
+
+    fn finish(mut self) -> Result<Vec<u8>> {
+        self.compress();
+        let mut merged = fst::SetBuilder::memory();
+        merged.extend_stream(self.sets.iter().collect::<fst::set::OpBuilder>().union())?;
+        Ok(merged.into_inner()?)
+    }
 }
 
 pub fn normalize(word: &str) -> String {
