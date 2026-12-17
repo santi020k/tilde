@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.3.0
+## 0.5.0
 
-- Check Catalan, French, Italian, Portuguese, and Spanish. `tilde add es` installs a language and adds
-  it to `tilde.toml`, `tilde install` installs the languages that `tilde.toml` names, and
-  `tilde languages` lists them. `tilde check` never uses the network.
+- Check 33 more languages, from Basque to Vietnamese, with the regional forms of German, Norwegian,
+  and Portuguese. `tilde add es` installs a language and adds it to `tilde.toml`, `tilde install`
+  installs the languages that `tilde.toml` names, and `tilde languages` lists them. `tilde check`
+  never uses the network.
+- Name a language by its locale or its cspell dictionary, like `de_DE`, `no`, or `sr-Latn-RS`.
 - Set `languages` in an override to replace the main list in its files.
 - Set `require-accents = false` to accept words of installed languages without their accents.
 - `tilde import` sets up these languages, and the languages of each override, instead of pointing to

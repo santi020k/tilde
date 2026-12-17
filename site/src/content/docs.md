@@ -5,13 +5,13 @@ tilde is an early release, so its configuration and output may still change.
 The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.3.0/install.sh | sh -s -- santi020k/tilde v0.3.0
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.3.0 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
 ```
 
 ## Commands
@@ -88,16 +88,43 @@ tilde install     # installs what tilde.toml names, for CI and for your team
 tilde languages   # lists every language, its license, and whether it is installed
 ```
 
-| Name    | Language              | License          |
-| ------- | --------------------- | ---------------- |
-| `en`    | English (US)          | Built in         |
-| `en-gb` | English (UK)          | Built in         |
-| `ca`    | Catalan               | MIT              |
-| `es`    | Spanish               | LGPL-3.0         |
-| `fr`    | French                | MIT              |
-| `it`    | Italian               | GPL-3.0-or-later |
-| `pt`    | Portuguese (Portugal) | LGPL-3.0         |
-| `pt-br` | Portuguese (Brazil)   | GPL-3.0-or-later |
+| Name      | Language              | License           |
+| --------- | --------------------- | ----------------- |
+| `en`      | English (US)          | Built in          |
+| `en-gb`   | English (UK)          | Built in          |
+| `ca`      | Catalan               | MIT               |
+| `cs`      | Czech                 | GPL-3.0-or-later  |
+| `da`      | Danish                | LGPL-3.0          |
+| `de`      | German (Germany)      | LGPL-3.0          |
+| `de-at`   | German (Austria)      | GPL-3.0-or-later  |
+| `de-ch`   | German (Switzerland)  | GPL-3.0-or-later  |
+| `eo`      | Esperanto             | GPL-3.0-or-later  |
+| `es`      | Spanish               | LGPL-3.0          |
+| `et`      | Estonian              | LGPL-3.0-or-later |
+| `eu`      | Basque                | MIT               |
+| `fi`      | Finnish               | LGPL-3.0          |
+| `fr`      | French                | MIT               |
+| `gl`      | Galician              | MIT               |
+| `hr`      | Croatian              | LGPL-3.0          |
+| `hu`      | Hungarian             | GPL-3.0           |
+| `id`      | Indonesian            | LGPL-3.0-only     |
+| `it`      | Italian               | GPL-3.0-or-later  |
+| `la`      | Latin                 | GPL-3.0-or-later  |
+| `lt`      | Lithuanian            | BSD-3-Clause      |
+| `lv`      | Latvian               | LGPL-3.0-or-later |
+| `nb`      | Norwegian Bokmål      | GPL-3.0-or-later  |
+| `nl`      | Dutch                 | MIT               |
+| `nn`      | Norwegian Nynorsk     | GPL-3.0-or-later  |
+| `pl`      | Polish                | LGPL-3.0-or-later |
+| `pt`      | Portuguese (Portugal) | LGPL-3.0          |
+| `pt-br`   | Portuguese (Brazil)   | GPL-3.0-or-later  |
+| `ro`      | Romanian              | GPL-3.0           |
+| `sk`      | Slovak                | MPL-2.0           |
+| `sl`      | Slovenian             | LGPL-3.0-or-later |
+| `sr-latn` | Serbian (Latin)       | GPL-3.0-only      |
+| `sv`      | Swedish               | GPL-3.0-or-later  |
+| `tr`      | Turkish               | MIT               |
+| `vi`      | Vietnamese            | MIT               |
 
 Each tilde release names one exact cspell package for each language. `tilde install` downloads it from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never downloads: when a language is missing, it exits with 2. After an update of tilde, run `tilde install` again.
 

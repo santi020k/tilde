@@ -636,7 +636,7 @@ mod tests {
                 "languageSettings": [{"languageId": "markdown", "dictionaries": ["x"]}],
                 "overrides": [{
                     "filename": "es.json",
-                    "language": "en-GB,es,fr,de",
+                    "language": "en-GB,es,fr,ru",
                     "ignoreRegExpList": ["/\"slug\": \"[a-z\\d-]+\"/g"],
                     "enabled": false
                 }]
@@ -664,7 +664,7 @@ mod tests {
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),
-                format!("tilde does not have the language `de` in {place}"),
+                format!("tilde does not have the language `ru` in {place}"),
                 "named pattern `urls` was not carried over".to_owned(),
             ]
         );
@@ -856,7 +856,7 @@ mod tests {
         std::fs::write(
             &path,
             r#"{
-                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-de-de"],
+                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-ru_ru"],
                 "overrides": [
                     {"filename": "fr/**", "dictionaries": ["fr-fr", "python"]},
                     {"filename": "b/**", "language": "en"}
@@ -872,6 +872,6 @@ mod tests {
         );
         assert_eq!(config.overrides[0].use_dictionaries, ["python"]);
         assert_eq!(config.overrides[1].languages, None);
-        assert_eq!(notes[0], "import `@cspell/dict-de-de` was not followed");
+        assert_eq!(notes[0], "import `@cspell/dict-ru_ru` was not followed");
     }
 }

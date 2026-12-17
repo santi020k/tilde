@@ -557,12 +557,16 @@ mod tests {
             ("en-US", "en"),
             ("pt_BR", "pt-br"),
             ("pt", "pt"),
+            ("de_DE", "de"),
+            ("de-CH", "de-ch"),
+            ("no", "nb"),
+            ("sr-Latn-RS", "sr-latn"),
         ] {
             assert_eq!(find(name).unwrap().id(), id);
         }
         assert!(find("tlh").is_none());
         let error = require("tlh").err().unwrap().to_string();
-        assert!(error.contains("en, en-gb, ca, es"));
+        assert!(error.contains("en, en-gb, ca, cs, da, de"));
     }
 
     #[test]
