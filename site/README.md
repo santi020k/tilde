@@ -32,8 +32,15 @@ A push to `main` that changes `site/` builds the site and deploys it to
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` from the `website-production` environment, and
 stops when either is missing.
 
-Pushes are skipped until the repository variable `DEPLOY_SITE` is `true`. Set it after adding the
-secrets. A manual run of the workflow deploys without it.
+Doppler holds both values under `tilde/prd`. The token, `tilde-github-actions`, has Zone Read and
+Workers Routes Edit on `santi020k.com`, and Workers Scripts Edit on the account that owns it. One
+GitHub Actions sync sends both values to `santi020k/tilde`, environment `website-production`, as
+secrets; only the deploy job receives them. Rotate credentials in Doppler, because the next sync
+overwrites direct edits in GitHub. Check **Config Syncs** in `tilde/prd` for **In Sync**, then run
+`gh secret list --env website-production` to confirm both names.
+
+Pushes are skipped until the repository variable `DEPLOY_SITE` is `true`. Set it after the first
+sync. A manual run of the workflow deploys without it.
 
 ## Brand
 
