@@ -70,6 +70,11 @@ impl Trie {
         self.nodes[node as usize].end
     }
 
+    /// Whether the dictionary also files its words after `~`, without case or accents.
+    pub fn has_unaccented(&self) -> bool {
+        self.nodes[ROOT as usize].child('~').is_some()
+    }
+
     pub fn for_each_word(&self, visit: &mut impl FnMut(&str)) {
         self.walk(ROOT, &mut String::new(), visit);
     }

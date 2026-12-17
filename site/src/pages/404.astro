@@ -3,9 +3,11 @@ import Layout from "../layouts/Layout.astro";
 ---
 
 <Layout title="Page not found: tilde" description="This page does not exist.">
-	<div slot="field" class="page missing">
-		<h1>Unknown page</h1>
-		<p>There is nothing at this address. Did you mean the <a href="/">home page</a> or the <a href="/docs/">documentation</a>?</p>
+	<div class="field">
+		<div class="page missing">
+			<h1>Unknown page</h1>
+			<p>There is nothing at this address. Did you mean the <a href="/">home page</a> or the <a href="/docs/">documentation</a>?</p>
+		</div>
 	</div>
 </Layout>
 

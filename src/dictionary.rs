@@ -40,17 +40,27 @@ impl Dictionary {
         if Trie::is_trie(&text) {
             let trie =
                 Trie::parse(&text).with_context(|| format!("could not read {}", path.display()))?;
-            return Ok(Self::Trie {
-                trie,
-                require_accents,
+            if require_accents || trie.has_unaccented() {
+                return Ok(Self::Trie {
+                    trie,
+                    require_accents,
+                });
+            }
+            let mut words = HashSet::new();
+            trie.for_each_word(&mut |word| {
+                // `!` marks a forbidden word.
+                if word.chars().all(is_word_character) {
+                    words.insert(normalize(word));
+                }
             });
+            return Ok(Self::Words(with_unaccented(words)));
         }
-        let mut words: HashSet<String> = word_list(&text).collect();
-        if !require_accents {
-            let unaccented: Vec<String> = words.iter().map(|word| without_accents(word)).collect();
-            words.extend(unaccented);
-        }
-        Ok(Self::Words(words))
+        let words = word_list(&text).collect();
+        Ok(Self::Words(if require_accents {
+            words
+        } else {
+            with_unaccented(words)
+        }))
     }
 }
 
@@ -157,6 +167,13 @@ pub fn normalize(word: &str) -> String {
     word.replace('’', "'").to_lowercase()
 }
 
+/// Adds each word again without its accents.
+fn with_unaccented(mut words: HashSet<String>) -> HashSet<String> {
+    let unaccented: Vec<String> = words.iter().map(|word| without_accents(word)).collect();
+    words.extend(unaccented);
+    words
+}
+
 /// Drops the accents of Western European languages from a lowercase word.
 fn without_accents(word: &str) -> String {
     word.chars()
@@ -243,6 +260,8 @@ mod tests {
         for text in [
             "código\n",
             "TrieXv3\nbase=10\n__DATA__\ncódigo$<<<<<~codigo$",
+            // Built without the unaccented forms.
+            "TrieXv3\nbase=10\n__DATA__\ncódigo$",
         ] {
             let strict = load(text, true);
             assert!(strict.contains("código", "código"));
@@ -256,9 +275,12 @@ mod tests {
 
     #[test]
     fn a_missing_cspell_dictionary_names_its_package() {
-        let path = Path::new("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
-        assert_eq!(cspell_package(path).unwrap(), "@cspell/dict-es-es");
-        let error = Dictionary::load(path, true).err().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp
+            .path()
+            .join("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
+        assert_eq!(cspell_package(&path).unwrap(), "@cspell/dict-es-es");
+        let error = Dictionary::load(&path, true).err().unwrap();
         assert!(format!("{error:#}").contains("install `@cspell/dict-es-es`"));
         assert_eq!(cspell_package(Path::new("words/es.txt")), None);
     }

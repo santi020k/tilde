@@ -18,6 +18,13 @@ enum OneOrMany {
 }
 
 impl OneOrMany {
+    fn as_slice(&self) -> &[String] {
+        match self {
+            Self::One(value) => std::slice::from_ref(value),
+            Self::Many(values) => values,
+        }
+    }
+
     fn into_vec(self) -> Vec<String> {
         match self {
             Self::One(value) => vec![value],
@@ -30,15 +37,14 @@ impl OneOrMany {
 type Unread = BTreeMap<String, yaml_serde::Value>;
 
 /// Unread settings that do not change which words are accepted.
-const HARMLESS: &[&str] = &[
-    "$schema",
-    "cache",
-    "description",
-    "id",
-    "name",
-    "useGitignore",
-    "version",
-];
+const HARMLESS: &[&str] = &["$schema", "cache", "description", "id", "name", "version"];
+
+/// Whether leaving a setting out can change which words are reported.
+fn matters(key: &str, value: &yaml_serde::Value) -> bool {
+    // tilde always skips the files that Git ignores.
+    let already_true = key == "useGitignore" && value.as_bool() == Some(true);
+    !already_true && !HARMLESS.contains(&key)
+}
 
 /// Patterns that cspell defines by name. Any other entry is a regular expression.
 const PATTERN_NAMES: &[&str] = &[
@@ -102,12 +108,22 @@ struct LanguageSetting {
 }
 
 impl LanguageSetting {
-    fn applies_to_every_file(&self) -> bool {
-        match &self.language_id {
+    /// Whether the setting is for every file of a project in these languages.
+    fn applies(&self, languages: &str) -> bool {
+        let every_file = match &self.language_id {
             None => true,
-            Some(OneOrMany::One(id)) => id == "*",
-            Some(OneOrMany::Many(ids)) => ids.iter().any(|id| id == "*"),
-        }
+            Some(ids) => ids.as_slice().iter().any(|id| id == "*"),
+        };
+        let in_use =
+            |locale: &str| locale == "*" || locales(languages).any(|language| language == locale);
+        every_file
+            && self.locale.as_ref().is_none_or(|names| {
+                names
+                    .as_slice()
+                    .iter()
+                    .flat_map(|names| locales(names))
+                    .any(|locale| in_use(&locale))
+            })
     }
 
     /// Names the files or locales the setting is for.
@@ -115,10 +131,7 @@ impl LanguageSetting {
         let names: Vec<_> = [&self.language_id, &self.locale]
             .into_iter()
             .flatten()
-            .flat_map(|names| match names {
-                OneOrMany::One(name) => std::slice::from_ref(name),
-                OneOrMany::Many(names) => names.as_slice(),
-            })
+            .flat_map(OneOrMany::as_slice)
             .map(|name| format!("`{name}`"))
             .collect();
         if names.is_empty() {
@@ -133,6 +146,8 @@ impl LanguageSetting {
 struct Definition {
     name: String,
     path: PathBuf,
+    #[serde(flatten)]
+    unread: Unread,
 }
 
 #[derive(Deserialize)]
@@ -165,26 +180,30 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
 
     // cspell's `caseSensitive` covers accents too. Its Spanish package turns it on when the
     // configuration names Spanish as a language.
-    let names_spanish = source.language.split(',').any(|language| {
-        matches!(
-            language.trim().to_lowercase().replace('_', "-").as_str(),
-            "es" | "es-es"
-        )
-    });
-    let require_accents = source
+    let names_spanish =
+        locales(&source.language).any(|language| matches!(language.as_str(), "es" | "es-es"));
+    let case_settings: Vec<bool> = source
         .language_settings
         .iter()
-        .filter(|setting| setting.applies_to_every_file())
+        .filter(|setting| setting.applies(&source.language))
         .filter_map(|setting| setting.case_sensitive)
-        .next_back()
+        .collect();
+    let require_accents = case_settings
+        .last()
+        .copied()
         .or_else(|| names_spanish.then_some(true))
         .or(source.case_sensitive)
         .unwrap_or(false);
+    if case_settings.last().copied().or(source.case_sensitive) == Some(true) {
+        notes.push(
+            "tilde accepts words in any case, so `caseSensitive` carries over only as whether Spanish needs its accents"
+                .to_owned(),
+        );
+    }
 
     let mut languages = Vec::new();
-    for language in source.language.split(',').map(str::trim) {
-        match language.to_lowercase().replace('_', "-").as_str() {
-            "" => {}
+    for language in locales(&source.language) {
+        match language.as_str() {
             name @ ("en" | "en-gb") => languages.push(name.to_owned()),
             "en-us" => languages.push("en".to_owned()),
             // Spanish arrives through the import below.
@@ -196,6 +215,17 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         languages.push("en".to_owned());
     }
 
+    for definition in &source.dictionary_definitions {
+        for (key, value) in &definition.unread {
+            // `addWords` only tells an editor where to save words.
+            if key != "addWords" && matters(key, value) {
+                notes.push(format!(
+                    "`{key}` in the dictionary `{}` was not carried over",
+                    definition.name
+                ));
+            }
+        }
+    }
     let mut dictionaries: Vec<_> = source
         .dictionary_definitions
         .into_iter()
@@ -249,14 +279,14 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     };
     let use_dictionaries = known(source.dictionaries, true, &mut notes);
 
-    for key in source.unread.keys() {
-        if !HARMLESS.contains(&key.as_str()) {
+    for (key, value) in &source.unread {
+        if matters(key, value) {
             notes.push(format!("setting `{key}` was not carried over"));
         }
     }
     for setting in &source.language_settings {
         let ignores_case_setting =
-            setting.case_sensitive.is_some() && !setting.applies_to_every_file();
+            setting.case_sensitive.is_some() && !setting.applies(&source.language);
         let keys = setting
             .unread
             .keys()
@@ -274,8 +304,8 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     for entry in source.overrides {
         let files = entry.filename.into_vec();
         let place = format!("the override for `{}`", files.join("`, `"));
-        for key in entry.unread.keys() {
-            if !HARMLESS.contains(&key.as_str()) {
+        for (key, value) in &entry.unread {
+            if matters(key, value) {
                 notes.push(format!("`{key}` in {place} was not carried over"));
             }
         }
@@ -296,7 +326,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             }
         }
         overrides.push(Override {
-            files: globs(&files),
+            files: globs(&files, &mut notes),
             words: entry.words.into_iter().chain(entry.ignore_words).collect(),
             ignore_patterns: translate_patterns(entry.ignore_reg_exp_list, &mut notes),
             use_dictionaries,
@@ -304,6 +334,18 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let ignore_patterns = translate_patterns(source.ignore_reg_exp_list, &mut notes);
+    let include: Vec<_> = globs(&source.files, &mut notes)
+        .into_iter()
+        .map(rooted)
+        .collect();
+    let exclude = globs(&source.ignore_paths, &mut notes);
+    if !source.enable_glob_dot {
+        for glob in include.iter().filter(|glob| names_hidden_path(glob)) {
+            notes.push(format!(
+                "`{glob}` selects hidden files, which tilde checks only with `hidden = true` under `[files]`"
+            ));
+        }
+    }
     if source.files.is_empty() {
         notes.push(
             "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
@@ -325,8 +367,8 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
                 .chain(source.ignore_words)
                 .collect(),
             files: Files {
-                include: globs(&source.files),
-                exclude: globs(&source.ignore_paths),
+                include,
+                exclude,
                 hidden: source.enable_glob_dot,
             },
             dictionaries,
@@ -380,30 +422,87 @@ fn translate_patterns(patterns: Vec<String>, notes: &mut Vec<String>) -> Vec<Str
     translated
 }
 
+/// Splits cspell's comma-separated locales, like `en,es_ES`.
+fn locales(list: &str) -> impl Iterator<Item = String> + '_ {
+    list.split(',')
+        .map(|locale| locale.trim().to_lowercase().replace('_', "-"))
+        .filter(|locale| !locale.is_empty())
+}
+
 /// Translates cspell globs to `.gitignore` syntax, where a leading `/` means the root.
-fn globs(globs: &[String]) -> Vec<String> {
-    globs
-        .iter()
-        .flat_map(|glob| braces(glob))
-        .map(|glob| match glob.strip_prefix("./") {
-            Some(rest) => format!("/{rest}"),
-            None => glob,
-        })
-        .collect()
+fn globs(globs: &[String], notes: &mut Vec<String>) -> Vec<String> {
+    let mut translated = Vec::new();
+    for glob in globs {
+        // Extended globs, like `!(*.test).ts`, have no `.gitignore` equivalent.
+        if ["!(", "@(", "+(", "*(", "?("]
+            .iter()
+            .any(|open| glob.contains(open))
+        {
+            notes.push(format!("file pattern `{glob}` is not supported"));
+            continue;
+        }
+        translated.extend(
+            braces(glob)
+                .into_iter()
+                .map(|glob| match glob.strip_prefix("./") {
+                    Some(rest) => format!("/{rest}"),
+                    None => glob,
+                }),
+        );
+    }
+    translated
+}
+
+/// cspell matches `files` from the root, where `.gitignore` syntax matches a name at any depth.
+fn rooted(glob: String) -> String {
+    let (negation, path) = match glob.strip_prefix('!') {
+        Some(path) => ("!", path),
+        None => ("", glob.as_str()),
+    };
+    if path.starts_with('/') || path.starts_with("**") {
+        glob
+    } else {
+        format!("{negation}/{path}")
+    }
+}
+
+fn names_hidden_path(glob: &str) -> bool {
+    !glob.starts_with('!')
+        && glob
+            .split('/')
+            .any(|part| part.starts_with('.') && part != "." && part != "..")
 }
 
 /// `.gitignore` patterns have no `{a,b}`, so each choice becomes its own pattern.
 fn braces(glob: &str) -> Vec<String> {
-    let Some((before, rest)) = glob.split_once('{') else {
+    let Some(open) = glob.find('{') else {
         return vec![glob.to_owned()];
     };
-    let Some((choices, after)) = rest.split_once('}') else {
-        return vec![glob.to_owned()];
-    };
-    choices
-        .split(',')
-        .flat_map(|choice| braces(&format!("{before}{choice}{after}")))
-        .collect()
+    let mut depth = 0;
+    let mut start = open + 1;
+    let mut choices = Vec::new();
+    for (index, character) in glob.char_indices().skip_while(|(index, _)| *index < open) {
+        match character {
+            '{' => depth += 1,
+            ',' if depth == 1 => {
+                choices.push(&glob[start..index]);
+                start = index + 1;
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    choices.push(&glob[start..index]);
+                    let (before, after) = (&glob[..open], &glob[index + 1..]);
+                    return choices
+                        .iter()
+                        .flat_map(|choice| braces(&format!("{before}{choice}{after}")))
+                        .collect();
+                }
+            }
+            _ => {}
+        }
+    }
+    vec![glob.to_owned()]
 }
 
 #[cfg(test)]
@@ -478,6 +577,52 @@ mod tests {
         assert!(notes.last().unwrap().contains("`include`"));
     }
 
+    fn import_text(text: &str) -> (Config, Vec<String>) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cspell.config.yaml");
+        std::fs::write(&path, text).unwrap();
+        import(&path).unwrap()
+    }
+
+    #[test]
+    fn translates_file_patterns() {
+        let (config, notes) = import_text(
+            "files: ['*.md', 'src/{a,{b,c}}.ts', '**/!(*.test).ts', '.github/**/*.yml']\nignorePaths: ['*.txt', '+(a|b)/**']\n",
+        );
+        assert_eq!(
+            config.files.include,
+            [
+                "/*.md",
+                "/src/a.ts",
+                "/src/b.ts",
+                "/src/c.ts",
+                "/.github/**/*.yml"
+            ]
+        );
+        assert_eq!(config.files.exclude, ["*.txt"]);
+        assert_eq!(
+            notes,
+            [
+                "file pattern `**/!(*.test).ts` is not supported",
+                "file pattern `+(a|b)/**` is not supported",
+                "`/.github/**/*.yml` selects hidden files, which tilde checks only with `hidden = true` under `[files]`",
+            ]
+        );
+    }
+
+    #[test]
+    fn reports_settings_that_tilde_cannot_follow() {
+        let (_, notes) = import_text(
+            "files: ['**']\nuseGitignore: false\ncaseSensitive: true\ndictionaryDefinitions: [{name: team, path: words.txt, noSuggest: true, addWords: true}]\n",
+        );
+        assert_eq!(notes.len(), 3);
+        assert!(notes[0].contains("`caseSensitive`"));
+        assert!(notes[1].contains("`noSuggest` in the dictionary `team`"));
+        assert!(notes[2].contains("`useGitignore`"));
+        let (_, notes) = import_text("files: ['**']\nuseGitignore: true\ncaseSensitive: false\n");
+        assert!(notes.is_empty());
+    }
+
     #[test]
     fn carries_over_whether_spanish_needs_its_accents() {
         let require_accents = |settings: &str| {
@@ -498,6 +643,12 @@ mod tests {
         ));
         assert!(require_accents(
             "language: en,es\nlanguageSettings: [{languageId: markdown, caseSensitive: false}]"
+        ));
+        assert!(require_accents(
+            "language: en,es\nlanguageSettings: [{languageId: '*', locale: fr, caseSensitive: false}]"
+        ));
+        assert!(!require_accents(
+            "language: en,es\nlanguageSettings: [{languageId: '*', locale: 'es,fr', caseSensitive: false}]"
         ));
     }
 }
