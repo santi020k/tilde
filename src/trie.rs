@@ -70,6 +70,29 @@ impl Trie {
         self.nodes[node as usize].end
     }
 
+    /// Whether the dictionary also files its words after `~`, without case or accents.
+    pub fn has_unaccented(&self) -> bool {
+        self.nodes[ROOT as usize].child('~').is_some()
+    }
+
+    /// Looks up a word whose letters may each differ from the dictionary's as `fold` allows.
+    pub fn contains_folded(&self, word: &str, fold: impl Fn(char) -> char) -> bool {
+        let mut nodes = vec![ROOT];
+        for character in word.chars() {
+            let mut next: Vec<u32> = nodes
+                .iter()
+                .flat_map(|node| &self.nodes[*node as usize].children)
+                .filter(|(edge, _)| *edge == character || fold(*edge) == character)
+                .map(|(_, child)| *child)
+                .collect();
+            // Several edges may lead to one node, which needs only one visit.
+            next.sort_unstable();
+            next.dedup();
+            nodes = next;
+        }
+        nodes.iter().any(|node| self.nodes[*node as usize].end)
+    }
+
     pub fn for_each_word(&self, visit: &mut impl FnMut(&str)) {
         self.walk(ROOT, &mut String::new(), visit);
     }
@@ -260,6 +283,27 @@ mod tests {
     #[test]
     fn reads_words_and_steps_back() {
         assert_eq!(words("cat$r$3dog$"), ["car", "cat", "dog"]);
+    }
+
+    #[test]
+    fn a_folded_lookup_visits_a_shared_suffix_once() {
+        // Both letters lead to the same node at every level, so there are 2^64 paths.
+        let levels = 64;
+        let mut nodes: Vec<Node> = (1..=levels)
+            .map(|next| Node {
+                children: vec![('a', next), ('á', next)],
+                end: false,
+            })
+            .collect();
+        nodes.push(Node {
+            end: true,
+            ..Node::default()
+        });
+        let trie = Trie { nodes };
+        let fold = |character| if character == 'á' { 'a' } else { character };
+        let word = "a".repeat(levels as usize);
+        assert!(trie.contains_folded(&word, fold));
+        assert!(!trie.contains_folded(&format!("{word}b"), fold));
     }
 
     #[test]

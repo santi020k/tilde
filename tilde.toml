@@ -9,6 +9,7 @@ exclude = ["THIRD_PARTY.md", "dictionaries/", "site/src/demo/"]
 files = ["src/", "tests/"]
 words = [
   "acqua",
+  "aujourd",
   "ciel",
   "cksum",
   "doesn",

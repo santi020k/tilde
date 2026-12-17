@@ -29,8 +29,13 @@ impl Dictionary {
                 trie.contains(lower)
                     || (word != lower && trie.contains(word))
                     || trie.contains(&capitalized(lower))
-                    // cspell files each word again after `~`, without case or accents.
-                    || (!require_accents && trie.contains(&format!("~{lower}")))
+                    // cspell usually files each word again after `~`, without case or accents.
+                    || (!require_accents
+                        && if trie.has_unaccented() {
+                            trie.contains(&format!("~{lower}"))
+                        } else {
+                            trie.contains_folded(lower, unaccented)
+                        })
             }
         }
     }
@@ -53,8 +58,11 @@ impl Dictionary {
         }
         let mut words: HashSet<String> = word_list(&text).collect();
         if !require_accents {
-            let unaccented: Vec<String> = words.iter().map(|word| without_accents(word)).collect();
-            words.extend(unaccented);
+            let without_accents: Vec<String> = words
+                .iter()
+                .map(|word| word.chars().map(unaccented).collect())
+                .collect();
+            words.extend(without_accents);
         }
         Ok(Self::Words(words))
     }
@@ -184,12 +192,12 @@ pub fn compile_language(list: &[u8]) -> Result<[Vec<u8>; 2]> {
     });
     let mut words = sorted(words);
     let strict = compile(&words)?;
-    let unaccented: Vec<_> = words
+    let without_accents: Vec<_> = words
         .iter()
         .filter(|word| !word.is_ascii())
-        .map(|word| without_accents(word))
+        .map(|word| word.chars().map(unaccented).collect())
         .collect();
-    words.extend(unaccented);
+    words.extend(without_accents);
     Ok([strict, compile(&sorted(words))?])
 }
 
@@ -197,20 +205,19 @@ pub fn normalize(word: &str) -> String {
     word.replace('’', "'").to_lowercase()
 }
 
-/// Drops the accents of Western European languages from a lowercase word.
-fn without_accents(word: &str) -> String {
-    word.chars()
-        .map(|character| match character {
-            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ñ' => 'n',
-            'ç' => 'c',
-            other => other,
-        })
-        .collect()
+/// Lowercases a letter and drops its accent, for Western European languages.
+fn unaccented(character: char) -> char {
+    let lower = character.to_lowercase().next().unwrap_or(character);
+    match lower {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        other => other,
+    }
 }
 
 /// The middle dot joins the letters of Catalan words like `col·lecció`.
@@ -288,6 +295,8 @@ mod tests {
         for text in [
             "código\n",
             "TrieXv3\nbase=10\n__DATA__\ncódigo$<<<<<~codigo$",
+            // Built without the unaccented forms.
+            "TrieXv3\nbase=10\n__DATA__\ncódigo$",
         ] {
             let strict = load(text, true);
             assert!(strict.contains("código", "código"));
@@ -300,10 +309,25 @@ mod tests {
     }
 
     #[test]
+    fn optional_accents_keep_every_strict_match() {
+        for word in ["aujourd’hui", "cafe\u{301}"] {
+            let trie = format!("TrieXv3\nbase=10\n__DATA__\n{word}$");
+            assert!(load(&trie, true).contains(word, word));
+            assert!(load(&trie, false).contains(word, word));
+        }
+        // A malformed trie may loop, and a lookup in it still ends.
+        let cyclic = load("TrieXv3\nbase=10\n__DATA__\nab#1;", false);
+        assert!(!cyclic.contains("abab", "abab"));
+    }
+
+    #[test]
     fn a_missing_cspell_dictionary_names_its_package() {
-        let path = Path::new("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
-        assert_eq!(cspell_package(path).unwrap(), "@cspell/dict-es-es");
-        let error = Dictionary::load(path, true).err().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp
+            .path()
+            .join("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
+        assert_eq!(cspell_package(&path).unwrap(), "@cspell/dict-es-es");
+        let error = Dictionary::load(&path, true).err().unwrap();
         assert!(format!("{error:#}").contains("install `@cspell/dict-es-es`"));
         assert_eq!(cspell_package(Path::new("words/es.txt")), None);
     }

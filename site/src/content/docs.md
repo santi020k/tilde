@@ -59,7 +59,7 @@ words = ["frontmatter", "c2patool"]  # in any case
 [files]
 include = ["*.md", "/src/"]          # default: every file
 exclude = ["packages/*/generated/"]
-hidden = false                       # also check dotfiles
+hidden = true                        # also check dotfiles
 
 [[dictionaries]]                     # a word list, or a cspell trie
 name = "team"
