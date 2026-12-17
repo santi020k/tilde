@@ -26,11 +26,11 @@ tilde add es               # check Spanish too
 
 `check` skips files that Git ignores. Its exit code tells a script what happened:
 
-| Exit code | Meaning                    |
-| --------- | -------------------------- |
-| 0         | Every word is known        |
-| 1         | It found words to fix      |
-| 2         | It could not run           |
+| Exit code | Meaning               |
+| --------- | --------------------- |
+| 0         | Every word is known   |
+| 1         | It found words to fix |
+| 2         | It could not run      |
 
 ## Output formats
 
@@ -184,13 +184,13 @@ With `require-accents = false` at the top of `tilde.toml`, accents are optional 
 
 These work in any comment, and so do the same directives written with `cspell:`.
 
-| Comment                      | Effect                               |
-| ---------------------------- | ------------------------------------ |
-| `tilde: ignore <words>`      | Accepts these words in the file      |
-| `tilde: disable-line`        | Skips this line                      |
-| `tilde: disable-next-line`   | Skips the next line                  |
-| `tilde: disable`             | Skips everything that follows        |
-| `tilde: enable`              | Starts checking again                |
+| Comment                    | Effect                          |
+| -------------------------- | ------------------------------- |
+| `tilde: ignore <words>`    | Accepts these words in the file |
+| `tilde: disable-line`      | Skips this line                 |
+| `tilde: disable-next-line` | Skips the next line             |
+| `tilde: disable`           | Skips everything that follows   |
+| `tilde: enable`            | Starts checking again           |
 
 ## In CI
 
@@ -203,7 +203,7 @@ In GitHub Actions, the tilde action installs a release, checks its SHA-256 check
 
 | Input               | Default                 | What it does                                            |
 | ------------------- | ----------------------- | ------------------------------------------------------- |
-| `version`           | the release of the ref  | The release to install, like `1.0.0`, or `latest`      |
+| `version`           | the release of the ref  | The release to install, like `1.0.0`, or `latest`       |
 | `args`              | `check --format github` | What to run after `tilde`; empty only installs          |
 | `working-directory` | `.`                     | Where to run tilde                                      |
 | `languages`         | `true`                  | Install and cache the languages that `tilde.toml` names |

@@ -76,33 +76,33 @@ English and the words of software always apply: `en`, or the languages that `lan
 and `software`, `aws`, and `cryptocurrencies`. A file also gets the dictionaries of its kind, by
 its extension in any case, or by its name, like `Makefile` or `Gemfile`:
 
-| Dictionary   | Files                                                                     |
-| ------------ | ------------------------------------------------------------------------- |
-| `web`, `npm` | JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte    |
-| `web`        | CSS, Sass, Less, SVG, XML                                                 |
-| `rust`       | Rust, TOML                                                                |
-| `swift`      | Swift, Objective-C                                                        |
-| `kotlin`     | Kotlin, Java, Gradle, Groovy                                              |
-| `python`     | Python, Jupyter notebooks                                                 |
-| `shell`      | Shell scripts, `.bashrc`, `.zshrc`, `.envrc`                              |
-| `go`         | Go, `go.mod`                                                              |
-| `cpp`        | C, C++, CUDA, Arduino, Objective-C, `CMakeLists.txt`                      |
-| `dotnet`     | C#, F#, Visual Basic, Razor, project files                                |
-| `php`        | PHP, with `web` and `npm`                                                 |
-| `ruby`       | Ruby, ERB, `Gemfile`, `Rakefile`, `Podfile`, fastlane files               |
-| `sql`        | SQL                                                                       |
-| `lua`        | Lua                                                                       |
-| `dart`       | Dart, Flutter                                                             |
-| `powershell` | PowerShell                                                                |
-| `latex`      | LaTeX, BibTeX                                                             |
-| `terraform`  | Terraform, HCL                                                            |
-| `haskell`    | Haskell                                                                   |
-| `scala`      | Scala, sbt                                                                |
-| `elixir`     | Elixir, HEEx                                                              |
-| `r`          | R, R Markdown                                                             |
-| `julia`      | Julia                                                                     |
-| `zig`        | Zig                                                                       |
-| `makefile`   | Makefiles                                                                 |
+| Dictionary   | Files                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| `web`, `npm` | JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte |
+| `web`        | CSS, Sass, Less, SVG, XML                                              |
+| `rust`       | Rust, TOML                                                             |
+| `swift`      | Swift, Objective-C                                                     |
+| `kotlin`     | Kotlin, Java, Gradle, Groovy                                           |
+| `python`     | Python, Jupyter notebooks                                              |
+| `shell`      | Shell scripts, `.bashrc`, `.zshrc`, `.envrc`                           |
+| `go`         | Go, `go.mod`                                                           |
+| `cpp`        | C, C++, CUDA, Arduino, Objective-C, `CMakeLists.txt`                   |
+| `dotnet`     | C#, F#, Visual Basic, Razor, project files                             |
+| `php`        | PHP, with `web` and `npm`                                              |
+| `ruby`       | Ruby, ERB, `Gemfile`, `Rakefile`, `Podfile`, fastlane files            |
+| `sql`        | SQL                                                                    |
+| `lua`        | Lua                                                                    |
+| `dart`       | Dart, Flutter                                                          |
+| `powershell` | PowerShell                                                             |
+| `latex`      | LaTeX, BibTeX                                                          |
+| `terraform`  | Terraform, HCL                                                         |
+| `haskell`    | Haskell                                                                |
+| `scala`      | Scala, sbt                                                             |
+| `elixir`     | Elixir, HEEx                                                           |
+| `r`          | R, R Markdown                                                          |
+| `julia`      | Julia                                                                  |
+| `zig`        | Zig                                                                    |
+| `makefile`   | Makefiles                                                              |
 
 `use-dictionaries` applies any of them to every file, or in an override, to some. In
 `package.json`, npm hooks like `prelint` are accepted.
@@ -211,12 +211,12 @@ finds words on:
 - uses: santi020k/tilde@v0.5.0
 ```
 
-| Input               | Default                 | What it does                                                   |
-| ------------------- | ----------------------- | -------------------------------------------------------------- |
-| `version`           | the release of the ref  | The release to install, like `1.0.0`, or `latest`             |
-| `args`              | `check --format github` | What to run after `tilde`; empty only installs                 |
-| `working-directory` | `.`                     | Where to run tilde                                             |
-| `languages`         | `true`                  | Install and cache the languages that `tilde.toml` names        |
+| Input               | Default                 | What it does                                            |
+| ------------------- | ----------------------- | ------------------------------------------------------- |
+| `version`           | the release of the ref  | The release to install, like `1.0.0`, or `latest`       |
+| `args`              | `check --format github` | What to run after `tilde`; empty only installs          |
+| `working-directory` | `.`                     | Where to run tilde                                      |
+| `languages`         | `true`                  | Install and cache the languages that `tilde.toml` names |
 
 Its output `version` is the version it installed. Elsewhere, install tilde and run the same
 commands:
