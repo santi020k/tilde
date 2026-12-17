@@ -40,8 +40,8 @@ tilde add es               # check Spanish too
 - `github` prints GitHub workflow annotations.
 - `json` prints one object per finding and ends with a summary that counts them, so a reader can refuse a report that was cut short. Its fields are under "From another tool".
 
-```json
-{"type":"finding","path":"src/cache.rs","line":3,"column":31,"rule":"unknown-word","word":"recieved","suggestions":["received","relieved"]}
+```jsonl
+{"type":"finding","path":"src/cache.rs","line":3,"column":31,"rule":"unknown-word","word":"recieved","message":"Unknown word `recieved`","suggestions":["received","relieved"]}
 {"type":"summary","version":1,"files":1,"findings":1}
 ```
 
@@ -113,24 +113,17 @@ tilde languages   # lists every language, its license, and whether it is install
 | `da`      | Danish                | LGPL-3.0          |
 | `de`      | German (Germany)      | LGPL-3.0          |
 | `de-at`   | German (Austria)      | GPL-3.0-or-later  |
-| `de-ch`   | German (Switzerland)  | GPL-3.0-or-later  |
 | `eo`      | Esperanto             | GPL-3.0-or-later  |
 | `es`      | Spanish               | LGPL-3.0          |
-| `et`      | Estonian              | LGPL-3.0-or-later |
-| `eu`      | Basque                | MIT               |
 | `fi`      | Finnish               | LGPL-3.0          |
 | `fr`      | French                | MIT               |
 | `gl`      | Galician              | MIT               |
 | `hr`      | Croatian              | LGPL-3.0          |
-| `hu`      | Hungarian             | GPL-3.0           |
 | `id`      | Indonesian            | LGPL-3.0-only     |
 | `it`      | Italian               | GPL-3.0-or-later  |
-| `la`      | Latin                 | GPL-3.0-or-later  |
-| `lt`      | Lithuanian            | BSD-3-Clause      |
 | `lv`      | Latvian               | LGPL-3.0-or-later |
 | `nb`      | Norwegian Bokmål      | GPL-3.0-or-later  |
 | `nl`      | Dutch                 | MIT               |
-| `nn`      | Norwegian Nynorsk     | GPL-3.0-or-later  |
 | `pl`      | Polish                | LGPL-3.0-or-later |
 | `pt`      | Portuguese (Portugal) | LGPL-3.0          |
 | `pt-br`   | Portuguese (Brazil)   | GPL-3.0-or-later  |
@@ -140,9 +133,10 @@ tilde languages   # lists every language, its license, and whether it is install
 | `sr-latn` | Serbian (Latin)       | GPL-3.0-only      |
 | `sv`      | Swedish               | GPL-3.0-or-later  |
 | `tr`      | Turkish               | MIT               |
-| `vi`      | Vietnamese            | MIT               |
 
 Each tilde release names one exact cspell package for each language. `tilde install` downloads it from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never downloads: when a language is missing, it exits with 2. When an update of tilde moves a language to a newer package, `tilde check` says so, and `tilde install` gets it.
+
+A language that marks the parts of its compound words, like German, Dutch, and the Nordic languages, also accepts the words they join, like `Spracheinstellungen`.
 
 A mistake in one language is often a word in another, so name a language only where it is used. `languages` in an override replaces the main list in its files:
 
@@ -152,7 +146,7 @@ files = ["docs/es/"]
 languages = ["es"]
 ```
 
-With `require-accents = false` at the top of `tilde.toml`, accents are optional everywhere: `codigo` is accepted as well as `código`, in installed languages and in `words`, and `Pérez` matches `Perez` in English. A list, like `require-accents = ["fr"]`, requires accents only in those languages and leaves them optional everywhere else. `tilde import` sets it when cspell ignored accents.
+With `require-accents = false` at the top of `tilde.toml`, accents are optional everywhere: `codigo` is accepted as well as `código`, and `cesky` as well as `český`, in installed languages and in `words`, and `Pérez` matches `Perez` in English. A list, like `require-accents = ["fr"]`, requires accents only in those languages and leaves them optional everywhere else. `tilde import` sets it when cspell ignored accents.
 
 `TILDE_CACHE_DIR` moves the directory for languages, and `TILDE_NPM_REGISTRY` downloads from a mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary under `[[dictionaries]]`.
 
@@ -221,7 +215,7 @@ Editors, hooks, and tools like Quality can rely on this:
 
 Each line of the report is a JSON object. A finding:
 
-```json
+```jsonl
 {"type":"finding","path":"docs/a.md","line":3,"column":4,"rule":"unknown-word","word":"recieve","message":"Unknown word `recieve`","suggestions":["receive","relieve"]}
 ```
 
@@ -229,7 +223,7 @@ Each line of the report is a JSON object. A finding:
 
 The summary comes last:
 
-```json
+```jsonl
 {"type":"summary","version":1,"files":12,"findings":1}
 ```
 

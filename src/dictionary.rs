@@ -13,15 +13,40 @@ use crate::trie::Trie;
 
 pub enum Dictionary {
     Compiled(fst::Set<Cow<'static, [u8]>>),
-    Trie { trie: Trie, require_accents: bool },
+    /// An installed language whose words may also be written without their accents.
+    Lenient(fst::Set<Cow<'static, [u8]>>),
+    Trie {
+        trie: Trie,
+        require_accents: bool,
+    },
     Words(HashSet<String>),
 }
 
 impl Dictionary {
     /// Looks up a word. `lower` is the lowercase form of `word`.
     pub fn contains(&self, word: &str, lower: &str) -> bool {
+        self.lookup(word, lower, true)
+    }
+
+    /// Looks up a word spelled in full, also where accents may be left out, as a suggestion is.
+    pub fn contains_in_full(&self, word: &str, lower: &str) -> bool {
+        self.lookup(word, lower, false)
+    }
+
+    fn lookup(&self, word: &str, lower: &str, may_drop_accents: bool) -> bool {
         match self {
-            Self::Compiled(set) => set.contains(lower),
+            Self::Compiled(set) | Self::Lenient(set) => {
+                let lenient = may_drop_accents && matches!(self, Self::Lenient(_));
+                let contains = |lower: &str| {
+                    set.contains(lower)
+                        || is_joined(set, lower)
+                        || (lenient && contains_folded(set, lower))
+                };
+                contains(lower)
+                    // tilde: disable-next-line
+                    // Turkish writes `IŞIK` for `ışık`, and no other language here has `ı`.
+                    || (word.contains('I') && contains(&normalize(&word.replace('I', "ı"))))
+            }
             Self::Words(words) => words.contains(lower),
             Self::Trie {
                 trie,
@@ -32,6 +57,7 @@ impl Dictionary {
                     || trie.contains(&capitalized(lower))
                     // cspell usually files each word again after `~`, without case or accents.
                     || (!require_accents
+                        && may_drop_accents
                         && if trie.has_unaccented() {
                             trie.contains(&format!("~{lower}"))
                         } else {
@@ -42,8 +68,13 @@ impl Dictionary {
     }
 
     /// Reads a dictionary that `compile` or `compile_language` wrote.
-    pub fn compiled(bytes: Vec<u8>) -> Result<Self> {
-        Ok(Self::Compiled(fst::Set::new(Cow::Owned(bytes))?))
+    pub fn compiled(bytes: Vec<u8>, require_accents: bool) -> Result<Self> {
+        let set = fst::Set::new(Cow::Owned(bytes))?;
+        Ok(if require_accents {
+            Self::Compiled(set)
+        } else {
+            Self::Lenient(set)
+        })
     }
 
     /// Without `require_accents`, `codigo` is accepted where the dictionary has `código`.
@@ -182,32 +213,173 @@ pub fn compile(
     Ok(fst::Set::from_iter(words)?.into_fst().into_inner())
 }
 
-/// Compiles the word list of an installed language, with its accents required and without.
-pub fn compile_language(list: &[u8]) -> Result<[Vec<u8>; 2]> {
-    let trie = Trie::parse(&decode(list.to_vec())?)?;
-    let mut strict = Batches::default();
-    let mut without_accents = Batches::default();
-    trie.for_each_word(&mut |word| {
-        // `~` marks a form without case or accents, `!` a forbidden word, and `+` a word part.
-        if word.starts_with(['~', '!']) || word.contains(['+', '*']) {
+/// Whether a lowercase word joins parts that a language marks for it, like `water+` and `+stof`.
+fn is_joined(set: &fst::Set<impl AsRef<[u8]>>, lower: &str) -> bool {
+    /// Short parts join into almost anything, misspellings included.
+    const SHORTEST: usize = 3;
+    const MOST_JOINS: usize = 3;
+
+    fn ends<D: AsRef<[u8]>>(
+        fst: &fst::raw::Fst<D>,
+        joined: fst::raw::CompiledAddr,
+        start: fst::raw::CompiledAddr,
+        rest: &[u8],
+        joins: usize,
+    ) -> bool {
+        let mut node = fst.node(start);
+        let mut letters = 0;
+        for (index, byte) in rest.iter().enumerate() {
+            let Some(next) = node.find_input(*byte) else {
+                return false;
+            };
+            node = fst.node(node.transition_addr(next));
+            // Only the first byte of a character counts.
+            letters += usize::from(byte & 0xc0 != 0x80);
+            if letters >= SHORTEST
+                && joins < MOST_JOINS
+                && node.find_input(b'+').is_some()
+                && ends(fst, joined, joined, &rest[index + 1..], joins + 1)
+            {
+                return true;
+            }
+        }
+        joins > 0 && letters >= SHORTEST && node.is_final()
+    }
+
+    let fst = set.as_fst();
+    let root = fst.root();
+    root.find_input(b'+').is_some_and(|plus| {
+        ends(
+            fst,
+            root.transition_addr(plus),
+            root.addr(),
+            lower.as_bytes(),
+            0,
+        )
+    })
+}
+
+/// Whether a lowercase word is in the set once accents are ignored, alone or joined from parts as
+/// in `is_joined`. The set keeps one form of each word, so this follows every accented letter that
+/// matches, which is cheap because a word has few.
+fn contains_folded(set: &fst::Set<impl AsRef<[u8]>>, lower: &str) -> bool {
+    use fst::raw::CompiledAddr;
+    const SHORTEST: u8 = 3;
+    const MOST_JOINS: u8 = 3;
+
+    let fst = set.as_fst();
+    let root = fst.root();
+    let joined = root.find_input(b'+').map(|plus| root.transition_addr(plus));
+    // Where the word may stand in the set: a node, the joins so far, and the letters since then.
+    let mut states: Vec<(CompiledAddr, u8, u8)> = vec![(root.addr(), 0, 0)];
+    for character in lower.chars() {
+        let mut next = Vec::new();
+        for &(address, joins, letters) in &states {
+            let node = fst.node(address);
+            each_letter(fst, address, character, &mut |found| {
+                next.push((found, joins, letters.saturating_add(1)));
+            });
+            let ends_a_part = node
+                .find_input(b'+')
+                .is_some_and(|plus| fst.node(node.transition_addr(plus)).is_final());
+            let joined =
+                joined.filter(|_| letters >= SHORTEST && joins < MOST_JOINS && ends_a_part);
+            if let Some(joined) = joined {
+                each_letter(fst, joined, character, &mut |found| {
+                    next.push((found, joins + 1, 1));
+                });
+            }
+        }
+        next.sort_unstable();
+        next.dedup();
+        if next.is_empty() {
+            return false;
+        }
+        states = next;
+    }
+    states.iter().any(|&(address, joins, letters)| {
+        fst.node(address).is_final() && (joins == 0 || letters >= SHORTEST)
+    })
+}
+
+/// Follows each letter out of a node that is `character` or `character` with an accent.
+fn each_letter<D: AsRef<[u8]>>(
+    fst: &fst::raw::Fst<D>,
+    address: fst::raw::CompiledAddr,
+    character: char,
+    found: &mut impl FnMut(fst::raw::CompiledAddr),
+) {
+    fn follow<D: AsRef<[u8]>>(
+        fst: &fst::raw::Fst<D>,
+        address: fst::raw::CompiledAddr,
+        bytes: &mut [u8; 4],
+        length: usize,
+        character: char,
+        found: &mut impl FnMut(fst::raw::CompiledAddr),
+    ) {
+        let width = match bytes[0] {
+            0..=0x7f => 1,
+            0xc0..=0xdf => 2,
+            0xe0..=0xef => 3,
+            _ => 4,
+        };
+        if length == width {
+            let letter = std::str::from_utf8(&bytes[..width])
+                .ok()
+                .and_then(|letter| letter.chars().next());
+            if letter.is_some_and(|letter| letter == character || unaccented(letter) == character) {
+                found(address);
+            }
             return;
         }
-        // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts
-        // covers `lorsqu`, and spares the list every noun after every article.
-        for part in word.split(|c: char| c == '\'' || !is_word_character(c)) {
-            if part.is_empty() {
-                continue;
+        for transition in fst.node(address).transitions() {
+            bytes[length] = transition.inp;
+            follow(fst, transition.addr, bytes, length + 1, character, found);
+        }
+    }
+
+    for transition in fst.node(address).transitions() {
+        // Letters with accents are all wider than a byte, and `+` joins parts.
+        if transition.inp == b'+' || (transition.inp < 0x80 && transition.inp != character as u8) {
+            continue;
+        }
+        let mut bytes = [transition.inp, 0, 0, 0];
+        follow(fst, transition.addr, &mut bytes, 1, character, found);
+    }
+}
+
+/// Compiles the word list of an installed language. Words may still be looked up without their
+/// accents, so one set serves both ways.
+pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
+    let trie = Trie::parse(&decode(list.to_vec())?)?;
+    // Whole words that need no change arrive sorted, and go straight into the set.
+    let mut sorted = fst::SetBuilder::memory();
+    let mut last = Vec::new();
+    let mut others = Batches::default();
+    // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts covers
+    // `lorsqu`, and spares the list every noun after every article.
+    let is_separator = |c: char| c == '\'' || !is_word_character(c);
+    let mut failure = None;
+    trie.for_each_part(&is_separator, &mut |part, is_word| {
+        let is_normal = part.chars().all(|character| {
+            let mut lower = character.to_lowercase();
+            lower.next() == Some(character) && lower.next().is_none()
+        });
+        if is_word && is_normal && part.as_bytes() > last.as_slice() {
+            if let Err(error) = sorted.insert(part) {
+                failure.get_or_insert(error);
             }
-            let part = normalize(part);
-            if !part.is_ascii() {
-                without_accents.push(part.chars().map(unaccented).collect());
-            }
-            strict.push(part);
+            last.clear();
+            last.extend_from_slice(part.as_bytes());
+        } else {
+            others.push(normalize(part));
         }
     });
-    let strict = strict.finish()?;
-    without_accents.sets.push(fst::Set::new(strict.clone())?);
-    Ok([strict, without_accents.finish()?])
+    if let Some(error) = failure {
+        return Err(error.into());
+    }
+    others.sets.push(fst::Set::new(sorted.into_inner()?)?);
+    others.finish()
 }
 
 /// Sorts words into a set. Some lists expand to over a hundred million words, so full batches are
@@ -246,26 +418,28 @@ impl Batches {
 /// The form that every lookup uses: lowercase, with a straight apostrophe, and with each accent
 /// joined to its letter, so that `Ángela` typed as `A` and a combining accent matches `ángela`.
 pub fn normalize(word: &str) -> String {
-    let word = word.replace('’', "'").to_lowercase();
-    if word.is_ascii() || is_nfc_quick(word.chars()) == IsNormalized::Yes {
+    if word.is_ascii() {
+        return word.to_ascii_lowercase();
+    }
+    // The lowercase of `İ` would otherwise keep its dot as a separate mark.
+    let word = word.replace('’', "'").replace('İ', "i").to_lowercase();
+    if is_nfc_quick(word.chars()) == IsNormalized::Yes {
         word
     } else {
         word.nfc().collect()
     }
 }
 
-/// Lowercases a letter and drops its accent, for Western European languages.
+/// Lowercases a letter and drops its accent.
 pub fn unaccented(character: char) -> char {
     let lower = character.to_lowercase().next().unwrap_or(character);
     match lower {
-        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u',
-        'ñ' => 'n',
-        'ç' => 'c',
-        other => other,
+        // Unicode does not treat these as a letter with an accent.
+        'đ' => 'd',
+        'ı' => 'i',
+        'ł' => 'l',
+        'ø' => 'o',
+        other => other.nfd().next().unwrap_or(other),
     }
 }
 
@@ -368,6 +542,66 @@ mod tests {
         let cyclic = load("TrieXv3\nbase=10\n__DATA__\nab#1;", false);
         assert!(!cyclic.contains("abab", "abab"));
     }
+
+    // tilde: disable
+    fn language(words: &[&str]) -> [Dictionary; 2] {
+        let bytes = compile_language(crate::trie::encode(words).as_bytes()).unwrap();
+        [true, false]
+            .map(|require_accents| Dictionary::compiled(bytes.clone(), require_accents).unwrap())
+    }
+
+    #[test]
+    fn joins_the_parts_that_a_language_marks() {
+        let [strict, unaccented] = language(&["fluß+", "+stof", "+stof+", "+fen", "ab+", "+cd"]);
+        let contains = |word: &str| strict.contains(word, word);
+        for joined in ["flußstof", "flußfen", "flußstoffen"] {
+            assert!(contains(joined), "{joined}");
+        }
+        // Parts are not words of their own, keep their places, and have three letters or more.
+        for other in ["fluß", "stof", "fenfluß", "flußsto", "abstof", "flußcd"] {
+            assert!(!contains(other), "{other}");
+        }
+        assert!(unaccented.contains("flußstof", "flußstof"));
+        assert!(!unaccented.contains("flussstof", "flussstof"));
+        assert!(!unaccented.contains("flußst", "flußst"));
+    }
+
+    #[test]
+    fn accents_may_be_left_out_of_lenient_languages() {
+        let [strict, lenient] = language(&["código", "Árbol", "über+", "+größe", "naïve", "ab'çd"]);
+        for word in ["codigo", "arbol", "ubergroße", "naive", "cd", "çd"] {
+            assert!(lenient.contains(word, word), "{word}");
+        }
+        for word in ["codigo", "arbol", "ubergroße", "naive"] {
+            assert!(!strict.contains(word, word), "{word}");
+        }
+        for word in ["cadigo", "codig", "codigos", "über", "groß", "abcd"] {
+            assert!(!lenient.contains(word, word), "{word}");
+        }
+        // A letter with an accent never stands for a different one.
+        assert!(!lenient.contains("cödigo", "cödigo"));
+    }
+
+    #[test]
+    fn matches_turkish_capitals() {
+        let [strict, unaccented] = language(&["ışık", "İzmir"]);
+        for word in ["IŞIK", "Işık", "ışık", "İzmir", "İZMİR"] {
+            assert!(strict.contains(word, &normalize(word)), "{word}");
+        }
+        assert!(!strict.contains("isik", "isik"));
+        assert!(unaccented.contains("isik", "isik"));
+    }
+
+    #[test]
+    fn drops_the_accents_of_every_language() {
+        let plain: String = "čšžćđřěůťďňąęłńśźżåøőűășțėįųūēģķļņğış"
+            .chars()
+            .map(unaccented)
+            .collect();
+        assert_eq!(plain, "cszcdreutdnaelnszzaoouasteiuuegklngis");
+    }
+
+    // tilde: enable
 
     #[test]
     fn a_missing_cspell_dictionary_names_its_package() {

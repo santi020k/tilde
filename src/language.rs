@@ -12,7 +12,7 @@ use sha2::{Digest, Sha512};
 use crate::dictionary::{self, Dictionary};
 
 /// Changes when the compiled files do, so that a new release does not read old ones.
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 const DEFAULT_REGISTRY: &str = "https://registry.npmjs.org";
 /// Far above the largest package, and low enough to stop a runaway download.
 const LIMIT: u64 = 64 * 1024 * 1024;
@@ -22,6 +22,8 @@ pub struct Language {
     pub name: &'static str,
     /// Locales and cspell dictionaries that mean the same language, in lowercase.
     aliases: &'static [&'static str],
+    /// Whether the cspell package turns on `caseSensitive`, which covers accents too.
+    pub requires_accents_in_cspell: bool,
     pub license: &'static str,
     /// The package name after `@cspell/`.
     package: &'static str,
@@ -36,6 +38,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "ca",
         name: "Catalan",
         aliases: &["ca-es"],
+        requires_accents_in_cspell: false,
         license: "MIT",
         package: "dict-ca",
         version: "3.1.4",
@@ -46,6 +49,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "cs",
         name: "Czech",
         aliases: &["cs-cz"],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
         package: "dict-cs-cz",
         version: "3.0.11",
@@ -56,6 +60,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "da",
         name: "Danish",
         aliases: &["da-dk"],
+        requires_accents_in_cspell: true,
         license: "LGPL-3.0",
         package: "dict-da-dk",
         version: "4.1.4",
@@ -66,6 +71,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "de",
         name: "German (Germany)",
         aliases: &["de-de"],
+        requires_accents_in_cspell: true,
         license: "LGPL-3.0",
         package: "dict-de-de",
         version: "4.1.5",
@@ -76,6 +82,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "de-at",
         name: "German (Austria)",
         aliases: &[],
+        requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
         package: "dict-de-at",
         version: "1.2.5",
@@ -83,19 +90,10 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "00ded47cd276b71cefdfc3c962d968f00c051e523720b4c3596794d6a905a187c081357083724bc48c00467376e0c6cc64e2771b90f14391be1729aaa2c99d61",
     },
     Language {
-        id: "de-ch",
-        name: "German (Switzerland)",
-        aliases: &[],
-        license: "GPL-3.0-or-later",
-        package: "dict-de-ch",
-        version: "1.3.5",
-        file: "de_CH.trie.gz",
-        sha512: "e963b1605c0c66f1efa170e71c820ece376769893c2f27b8fb20eca2b2c856e4c8af30cd3f1d550088dab8db9f22f6f61bf13db418371e3bc5b5b5854405883d",
-    },
-    Language {
         id: "eo",
         name: "Esperanto",
         aliases: &[],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
         package: "dict-eo",
         version: "3.0.10",
@@ -106,6 +104,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "es",
         name: "Spanish",
         aliases: &["es-es"],
+        requires_accents_in_cspell: true,
         license: "LGPL-3.0",
         package: "dict-es-es",
         version: "3.0.10",
@@ -113,29 +112,10 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "2fb17f5b260b75d4881ef25be4eb2a02284c410fd484620fb16c8c1d26d85e30687fe5982151c93bdb843eef3a2cb8c04357520461d1f8f8a01c7f84f3599743",
     },
     Language {
-        id: "et",
-        name: "Estonian",
-        aliases: &["et-ee"],
-        license: "LGPL-3.0-or-later",
-        package: "dict-et-ee",
-        version: "3.1.8",
-        file: "et_EE.trie.gz",
-        sha512: "2601e99ad20e0188586aefdd15d6c4dac3db1fbb080ef289292ac651d55694455a9712f564635d53a90101889329dc39725faa2c320c2ea038ffb0ff390d5728",
-    },
-    Language {
-        id: "eu",
-        name: "Basque",
-        aliases: &["eu-es"],
-        license: "MIT",
-        package: "dict-eu",
-        version: "1.0.8",
-        file: "dict/eu.trie",
-        sha512: "131d3b7905eeb068ca85433263d0acbd7d4dc47759e9692e68e143f51e1071c47d0d4b9fad8e77d4a0e010e227e2f72e7224592843fc1b7e52290185d398b4bd",
-    },
-    Language {
         id: "fi",
         name: "Finnish",
         aliases: &["fi-fi"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0",
         package: "dict-fi-fi",
         version: "1.1.6",
@@ -146,6 +126,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "fr",
         name: "French",
         aliases: &["fr-fr"],
+        requires_accents_in_cspell: true,
         license: "MIT",
         package: "dict-fr-fr",
         version: "2.3.3",
@@ -156,6 +137,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "gl",
         name: "Galician",
         aliases: &["gl-es"],
+        requires_accents_in_cspell: false,
         license: "MIT",
         package: "dict-gl-es",
         version: "1.1.5",
@@ -166,6 +148,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "hr",
         name: "Croatian",
         aliases: &["hr-hr"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0",
         package: "dict-hr-hr",
         version: "3.1.5",
@@ -173,19 +156,10 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "c7777ecd15da2ac184fdd66380021db7e016e972c6524279a39bda7755e8283dac595a9fac708b4a736e09a51f98c5c5bf8dca395556dc58d8115052f9ff862e",
     },
     Language {
-        id: "hu",
-        name: "Hungarian",
-        aliases: &["hu-hu"],
-        license: "GPL-3.0",
-        package: "dict-hu-hu",
-        version: "1.1.4",
-        file: "dict/hu-hu.trie.gz",
-        sha512: "b5ed22860baff6b1f39b397282913159dbf080400680346d1f23b9b9de05e0c020082d6763c1a8a89a0f7e8fa44624f59e531613e3525caa4a068e4a80b60585",
-    },
-    Language {
         id: "id",
         name: "Indonesian",
         aliases: &["id-id"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0-only",
         package: "dict-id-id",
         version: "1.0.10",
@@ -196,6 +170,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "it",
         name: "Italian",
         aliases: &["it-it"],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
         package: "dict-it-it",
         version: "3.1.8",
@@ -203,29 +178,10 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "a87803568551fe5ef2cfabca5c4079af89766c691305b0763b573048f153ceffcca6ff692e3ebf4851db4fe6fd366de26ffa02505a67f51080bb5f1ab25f2976",
     },
     Language {
-        id: "la",
-        name: "Latin",
-        aliases: &["la-va"],
-        license: "GPL-3.0-or-later",
-        package: "dict-la",
-        version: "1.1.5",
-        file: "la.trie.gz",
-        sha512: "390bbada491cd8dd716b0d3becb8626aee6ccbe799eb8ddb9ab884b3f31db37a36306b94c91b13c06c168d0c8cbc3e1964f3c5eea37b6a48cb4de0431253c0c1",
-    },
-    Language {
-        id: "lt",
-        name: "Lithuanian",
-        aliases: &["lt-lt"],
-        license: "BSD-3-Clause",
-        package: "dict-lt-lt",
-        version: "4.0.9",
-        file: "lt_LT.trie.gz",
-        sha512: "5d413f9ec3490205e5269e038eb51b50b7c4ebb5c6c98d95e2b0667cbecbd9841f902676c26cb6163309006f93fb879dadc7ab7e2f7ad47949e9a98546896a84",
-    },
-    Language {
         id: "lv",
         name: "Latvian",
         aliases: &["lv-lv"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0-or-later",
         package: "dict-lv",
         version: "1.1.9",
@@ -236,6 +192,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "nb",
         name: "Norwegian Bokmål",
         aliases: &["nb-no", "no", "no-no"],
+        requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
         package: "dict-nb-no",
         version: "3.0.1",
@@ -246,6 +203,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "nl",
         name: "Dutch",
         aliases: &["nl-nl"],
+        requires_accents_in_cspell: true,
         license: "MIT",
         package: "dict-nl-nl",
         version: "2.4.3",
@@ -253,19 +211,10 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "7065c4972166a38d0fb3fa1d36c820f6522f8d1313a9bf3bab073cbceead83e9e82b35e26326f2595a4439e9cb98abf091f39ba6a5c5954be4fb768b1beb0d95",
     },
     Language {
-        id: "nn",
-        name: "Norwegian Nynorsk",
-        aliases: &["nn-no"],
-        license: "GPL-3.0-or-later",
-        package: "dict-nn-no",
-        version: "1.0.1",
-        file: "dict/nn-no.trie.gz",
-        sha512: "a34783ed41b083e955167cd5468a070aa9f818873ad88567c0d96ce7a3dfd22be350a1ad9b96e412d6ef7eaecd7697cd05aa26757aa61ae2fed7da9f9a72b5c2",
-    },
-    Language {
         id: "pl",
         name: "Polish",
         aliases: &["pl-pl"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0-or-later",
         package: "dict-pl_pl",
         version: "3.0.9",
@@ -276,6 +225,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "pt",
         name: "Portuguese (Portugal)",
         aliases: &["pt-pt"],
+        requires_accents_in_cspell: false,
         license: "LGPL-3.0",
         package: "dict-pt-pt",
         version: "3.0.9",
@@ -286,6 +236,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "pt-br",
         name: "Portuguese (Brazil)",
         aliases: &[],
+        requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
         package: "dict-pt-br",
         version: "2.4.5",
@@ -296,6 +247,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "ro",
         name: "Romanian",
         aliases: &["ro-ro"],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0",
         package: "dict-ro-ro",
         version: "2.0.10",
@@ -306,6 +258,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "sk",
         name: "Slovak",
         aliases: &["sk-sk"],
+        requires_accents_in_cspell: false,
         license: "MPL-2.0",
         package: "dict-sk-sk",
         version: "1.1.9",
@@ -316,6 +269,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "sl",
         name: "Slovenian",
         aliases: &["sl-si"],
+        requires_accents_in_cspell: true,
         license: "LGPL-3.0-or-later",
         package: "dict-sl-si",
         version: "1.0.14",
@@ -326,6 +280,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "sr-latn",
         name: "Serbian (Latin)",
         aliases: &["sr-latn-rs"],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0-only",
         package: "dict-sr-latn",
         version: "1.0.11",
@@ -336,6 +291,7 @@ pub const LANGUAGES: &[Language] = &[
         id: "sv",
         name: "Swedish",
         aliases: &["sv-se"],
+        requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
         package: "dict-sv",
         version: "2.3.5",
@@ -346,21 +302,12 @@ pub const LANGUAGES: &[Language] = &[
         id: "tr",
         name: "Turkish",
         aliases: &["tr-tr"],
+        requires_accents_in_cspell: false,
         license: "MIT",
         package: "dict-tr-tr",
         version: "3.0.9",
         file: "Turkish.trie.gz",
         sha512: "c0d887dd95c0e3fdfa5d2fbc5e85365681307bfe33f154d71a043d67215a54b081f4dc48bc9a8fe5ef0469b0af36d1f1c579f30025bcd274371410a1952c9344",
-    },
-    Language {
-        id: "vi",
-        name: "Vietnamese",
-        aliases: &["vi-vn"],
-        license: "MIT",
-        package: "dict-vi-vn",
-        version: "3.0.8",
-        file: "vi.trie.gz",
-        sha512: "65b96a050a6c220d66262fc6ba8a2b6b5e25ac37312a9775d7586a1d397a4c539e43e61cb3cfc7c38359a506d007298416445f374e7d38eeabc036428eb4f164",
     },
 ];
 
@@ -438,33 +385,28 @@ impl Store {
         })
     }
 
-    fn path(&self, language: &Language, require_accents: bool) -> PathBuf {
-        let suffix = if require_accents { "" } else { "-unaccented" };
+    fn path(&self, language: &Language) -> PathBuf {
         self.directory
-            .join(format!("{}-{}{suffix}.fst", language.id, language.version))
+            .join(format!("{}-{}.fst", language.id, language.version))
     }
 
     pub fn has(&self, language: &Language) -> bool {
-        [true, false]
-            .iter()
-            .all(|accents| self.path(language, *accents).is_file())
+        self.path(language).is_file()
     }
 
-    /// Whether a language is installed and its files are whole.
+    /// Whether a language is installed and its file is whole.
     pub fn is_usable(&self, language: &Language) -> bool {
-        [true, false].iter().all(|accents| {
-            std::fs::read(self.path(language, *accents))
-                .ok()
-                .and_then(|bytes| fst::Set::new(bytes).ok())
-                .is_some_and(|words| words.as_fst().verify().is_ok())
-        })
+        std::fs::read(self.path(language))
+            .ok()
+            .and_then(|bytes| fst::Set::new(bytes).ok())
+            .is_some_and(|words| words.as_fst().verify().is_ok())
     }
 
     pub fn load(&self, language: &Language, require_accents: bool) -> Result<Dictionary> {
-        let path = self.path(language, require_accents);
+        let path = self.path(language);
         std::fs::read(&path)
             .map_err(anyhow::Error::from)
-            .and_then(Dictionary::compiled)
+            .and_then(|bytes| Dictionary::compiled(bytes, require_accents))
             .with_context(|| {
                 format!(
                     "could not read {}; run `tilde install` to replace it",
@@ -485,9 +427,7 @@ impl Store {
         let words = unpack(&archive, language.file).with_context(|| format!("in {url}"))?;
         std::fs::create_dir_all(&self.directory)
             .with_context(|| format!("could not create {}", self.directory.display()))?;
-        let [strict, unaccented] = dictionary::compile_language(&words)?;
-        replace(&self.path(language, true), &strict)?;
-        replace(&self.path(language, false), &unaccented)?;
+        replace(&self.path(language), &dictionary::compile_language(&words)?)?;
         Ok(())
     }
 }
@@ -568,15 +508,16 @@ mod tests {
             ("pt_BR", "pt-br"),
             ("pt", "pt"),
             ("de_DE", "de"),
-            ("de-CH", "de-ch"),
             ("no", "nb"),
+            ("pl_PL", "pl"),
+            ("sr-Latn", "sr-latn"),
             ("sr-Latn-RS", "sr-latn"),
         ] {
             assert_eq!(find(name).unwrap().id(), id);
         }
         assert!(find("tlh").is_none());
         let error = require("tlh").err().unwrap().to_string();
-        assert!(error.contains("en, en-gb, ca, cs, da, de"));
+        assert!(error.contains("tilde has en, en-gb, ca, "));
     }
 
     #[test]

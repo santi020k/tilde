@@ -190,7 +190,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         }
     }
 
-    // cspell's `caseSensitive` covers accents too. These packages turn it on when the
+    // cspell's `caseSensitive` covers accents too. Some packages turn it on when the
     // configuration names their language.
     // cspell's `caseSensitive` covers accents too. These packages turn it on where a
     // configuration names their language, and only for that language's words there.
@@ -482,8 +482,12 @@ fn select(
 }
 
 /// Whether cspell's package for a language requires accents where a configuration names it.
+/// Whether the cspell package of a language turns on `caseSensitive`, which covers accents too.
 fn needs_accents(id: &str) -> bool {
-    matches!(id, "es" | "fr" | "pt-br")
+    language::find(id).is_some_and(|known| match known {
+        Known::Installable(language) => language.requires_accents_in_cspell,
+        Known::BuiltIn(_) => false,
+    })
 }
 
 fn add_language(languages: &mut Vec<String>, id: &str) {
@@ -867,6 +871,23 @@ mod tests {
         assert!(notes[2].contains("`useGitignore`"));
         let (_, notes) = import_text("files: ['**']\nuseGitignore: true\ncaseSensitive: false\n");
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn keeps_the_accent_policy_of_each_language_package() {
+        let require_accents = |languages: &str| {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("cspell.config.yaml");
+            std::fs::write(&path, format!("language: {languages}\n")).unwrap();
+            import(&path).unwrap().0.require_accents
+        };
+        // German's package turns on `caseSensitive`, and Swedish's does not.
+        assert_eq!(require_accents("en,de"), Accents::All(true));
+        assert_eq!(require_accents("en,sv"), Accents::All(false));
+        assert_eq!(
+            require_accents("en,de,sv"),
+            Accents::Only(vec!["de".to_owned()])
+        );
     }
 
     #[test]

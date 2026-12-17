@@ -2,17 +2,21 @@
 
 ## 0.5.0
 
-- Check 33 more languages, from Basque to Vietnamese, with the regional forms of German, Norwegian,
-  and Portuguese. `tilde add es` installs a language and adds it to `tilde.toml`, `tilde install`
+- Check 25 more languages, from Catalan to Turkish, with the regional forms of German and
+  Portuguese. `tilde add es` installs a language and adds it to `tilde.toml`, `tilde install`
   installs the languages that `tilde.toml` names, and `tilde languages` lists them. `tilde check`
   never uses the network.
-- Name a language by its locale or its cspell dictionary, like `de_DE`, `no`, or `sr-Latn-RS`.
+- Name a language by its locale or its cspell dictionary, like `de_DE`, `pl-PL`, or `no` for
+  Norwegian Bokmål.
+- Accept compound words, like `Spracheinstellungen`, in the languages that mark the parts they join,
+  and Turkish capitals, like `IŞIK` for `ışık`.
 - Set `languages` in an override to replace the main list in its files.
-- Set `require-accents = false` to accept words of installed languages without their accents, or
-  list the languages that need them, like `require-accents = ["fr"]`.
+- Set `require-accents = false` to accept words of installed languages without their accents, like
+  `cesky` for `český`, or list the languages that need them, like `require-accents = ["fr"]`.
 - `tilde import` sets up these languages, and the languages of each override, instead of pointing to
-  packages in `node_modules`. Run `tilde install` after it.
-- Suggest words with the accents of these languages, and read Catalan words like `col·lecció` whole.
+  packages in `node_modules`, and keeps the accent policy of the cspell packages for German, Danish,
+  Dutch, Norwegian, and Slovenian. Run `tilde install` after it.
+- Suggest words with the letters of these languages, and read Catalan words like `col·lecció` whole.
 - `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
   and `--exclude` options. It says so when scripts disagree or cannot be read.
 - Accept the words a project uses with `tilde ignore Kubernetes`, which adds them to `words` in
