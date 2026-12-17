@@ -138,35 +138,48 @@ tilde languages   # lists every language, its license, and whether it is install
 | --------- | --------------------- | ----------------- |
 | `en`      | English (US)          | Built in          |
 | `en-gb`   | English (UK)          | Built in          |
+| `bg`      | Bulgarian             | MIT               |
 | `ca`      | Catalan               | MIT               |
 | `cs`      | Czech                 | GPL-3.0-or-later  |
 | `da`      | Danish                | LGPL-3.0          |
 | `de`      | German (Germany)      | LGPL-3.0          |
 | `de-at`   | German (Austria)      | GPL-3.0-or-later  |
+| `el`      | Greek                 | GPL-3.0-or-later  |
+| `en-au`   | English (Australia)   | LGPL-3.0          |
+| `en-ca`   | English (Canada)      | LGPL-3.0          |
 | `eo`      | Esperanto             | GPL-3.0-or-later  |
 | `es`      | Spanish               | LGPL-3.0          |
 | `fi`      | Finnish               | LGPL-3.0          |
 | `fr`      | French                | MIT               |
+| `fr-90`   | French (1990 reform)  | MIT               |
 | `gl`      | Galician              | MIT               |
 | `hr`      | Croatian              | LGPL-3.0          |
 | `id`      | Indonesian            | LGPL-3.0-only     |
 | `it`      | Italian               | GPL-3.0-or-later  |
+| `lt`      | Lithuanian            | BSD-3-Clause      |
 | `lv`      | Latvian               | LGPL-3.0-or-later |
+| `mk`      | Macedonian            | LGPL-3.0          |
 | `nb`      | Norwegian Bokmål      | GPL-3.0-or-later  |
 | `nl`      | Dutch                 | MIT               |
+| `nn`      | Norwegian Nynorsk     | GPL-3.0-or-later  |
 | `pl`      | Polish                | LGPL-3.0-or-later |
 | `pt`      | Portuguese (Portugal) | LGPL-3.0          |
 | `pt-br`   | Portuguese (Brazil)   | GPL-3.0-or-later  |
 | `ro`      | Romanian              | GPL-3.0           |
+| `ru`      | Russian               | GPL-3.0-or-later  |
 | `sk`      | Slovak                | MPL-2.0           |
 | `sl`      | Slovenian             | LGPL-3.0-or-later |
+| `sr-cyrl` | Serbian (Cyrillic)    | GPL-3.0-only      |
 | `sr-latn` | Serbian (Latin)       | GPL-3.0-only      |
 | `sv`      | Swedish               | GPL-3.0-or-later  |
 | `tr`      | Turkish               | MIT               |
+| `uk`      | Ukrainian             | GPL-3.0           |
 
 Each tilde release names one exact cspell package for each language. `tilde install` downloads it from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never downloads: when a language is missing, it exits with 2. When an update of tilde moves a language to a newer package, `tilde check` says so, and `tilde install` gets it.
 
 A language that marks the parts of its compound words, like German, Dutch, and the Nordic languages, also accepts the words they join, like `Spracheinstellungen`.
+
+Words in Cyrillic or Greek are checked only in files whose languages include one written in that script, like `ru`, `uk`, `bg`, `mk`, `sr-cyrl`, or `el`. Elsewhere tilde skips them, as it skips any script that none of its languages uses. Stress marks over Cyrillic vowels are ignored, and Greek words in capitals may leave out their accents, as Greek spelling does. `fr-90` is French in the spelling of the 1990 reform.
 
 A mistake in one language is often a word in another, so name a language only where it is used. `languages` in an override replaces the main list in its files:
 
