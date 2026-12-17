@@ -5,7 +5,7 @@
 - Check only some files with `include` under `[files]`.
 - Ignore patterns in some files with `ignore-patterns` in an override.
 - `tilde import` carries over `files`, `minWordLength`, `enableGlobDot`, and the languages and ignored
-  patterns of an override. It now lists every setting that it leaves out.
+  patterns of an override. It now lists each setting it leaves out that can change the results.
 - Accept Spanish written without accents, like `codigo`, with `require-accents = false` on a
   dictionary. Accents are still required by default. `tilde import` keeps the policy that cspell
   applied.
