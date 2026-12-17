@@ -339,6 +339,13 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         .into_iter()
         .partition(|glob| glob.starts_with('!'));
     let mut include: Vec<_> = selected.into_iter().map(rooted).collect();
+    if !source.enable_glob_dot {
+        for glob in include.iter().filter(|glob| names_hidden_path(glob)) {
+            notes.push(format!(
+                "`{glob}` selects hidden files, which tilde checks only with `hidden = true` under `[files]`"
+            ));
+        }
+    }
     let untranslated = |glob: &String| !glob.starts_with('!') && is_unsupported(glob);
     if source.files.iter().any(untranslated) {
         // The rest of the list alone would leave files unchecked.
@@ -350,13 +357,6 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
     let mut exclude = globs(&source.ignore_paths, &mut notes);
     exclude.extend(left_out.iter().map(|glob| glob[1..].to_owned()));
-    if !source.enable_glob_dot {
-        for glob in include.iter().filter(|glob| names_hidden_path(glob)) {
-            notes.push(format!(
-                "`{glob}` selects hidden files, which tilde checks only with `hidden = true` under `[files]`"
-            ));
-        }
-    }
     if source.files.is_empty() {
         notes.push(
             "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
@@ -630,8 +630,8 @@ mod tests {
         assert_eq!(
             notes,
             [
-                "file pattern `+(a|b)/**` is not supported",
                 "`/.github/**/*.yml` selects hidden files, which tilde checks only with `hidden = true` under `[files]`",
+                "file pattern `+(a|b)/**` is not supported",
             ]
         );
     }
@@ -679,6 +679,18 @@ mod tests {
             let (_, notes) = import_text(&format!("files: ['{glob}']\n"));
             assert_eq!(notes.len(), 2);
         }
+    }
+
+    #[test]
+    fn reports_hidden_files_even_when_it_checks_every_file() {
+        let (config, notes) = import_text("files: ['.github/**/*.yml', 'src/@(a|b).ts']\n");
+        assert!(config.files.include.is_empty());
+        assert!(notes.iter().any(|note| note.contains("`hidden = true`")));
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.starts_with("tilde checks every file"))
+        );
     }
 
     #[test]
