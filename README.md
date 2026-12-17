@@ -13,12 +13,6 @@ early release, so its configuration and output may still change before 1.0.
 
 ## Install
 
-With [Homebrew](https://brew.sh), on macOS or Linux:
-
-```sh
-brew install santi020k/tap/tilde
-```
-
 In a JavaScript project, add it to the development dependencies, so that everyone on the project
 and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
 
@@ -323,24 +317,24 @@ A pull request that changes what users get adds a change file with `pnpm changes
 [.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
 opens or updates a pull request named `chore: release tilde`, which raises the version from the
 pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
-request builds and tests tilde for every platform, and installs it from its npm packages and its
-Homebrew formula. Then it publishes `@santi020k/tilde` and a package for each binary to npm, the
-GitHub release with the version's changelog section as its notes, and the formula to
-[santi020k/homebrew-tap](https://github.com/santi020k/homebrew-tap). npm comes first, so a run that
-stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm gets only the
-packages it does not have yet. A pull request that changes the installers, the npm packages, or the
-formula runs the same tests without publishing.
+request builds and tests tilde for every platform, and installs it from its npm packages. Then it
+publishes `@santi020k/tilde` and a package for each binary to npm, and the GitHub release with the
+version's changelog section as its notes. npm comes first, so a run that stops there publishes no
+release. Fix a failed run with "Re-run failed jobs": npm gets only the packages it does not have
+yet. A pull request that changes the installers or the npm packages runs the same tests without
+publishing.
 
 `pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
 `Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
 site. `pnpm check:versions` checks that they agree, and CI runs it on every pull request.
 
-### Setting up npm and Homebrew
+### Setting up npm
 
 npm publishes through trusted publishing, so no npm token is stored. It cannot create a package,
 so before the first release on npm each package gets a `0.0.0` placeholder by hand, and
-`release.yml` as its trusted publisher. Do it right before the release pull request merges, because
-npm drops a trusted publisher that has not published within 2 days:
+`release.yml` as its trusted publisher, in the `npm` environment, which deploys from `main` only.
+Do it right before the release pull request merges, because npm drops a trusted publisher that has
+not published within 2 days:
 
 ```sh
 for package in tilde tilde-darwin-arm64 tilde-darwin-x64 tilde-linux-arm64-gnu tilde-linux-x64-gnu tilde-win32-x64; do
@@ -354,7 +348,3 @@ done
 
 After the release, deprecate each placeholder with
 `npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
-
-The formula is pushed with `HOMEBREW_TAP_TOKEN`, a token that can write the contents of
-santi020k/homebrew-tap, in the `homebrew-tap` environment, which Doppler can sync like the site's
-credentials. Let the `npm` and `homebrew-tap` environments deploy from `main` only.

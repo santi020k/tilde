@@ -2,12 +2,6 @@ tilde checks source code and documentation on its own, in CI, before a commit, o
 
 ## Install
 
-With [Homebrew](https://brew.sh), on macOS or Linux:
-
-```sh
-brew install santi020k/tap/tilde
-```
-
 In a JavaScript project, add it to the development dependencies, so that everyone on the project and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
 
 ```sh
