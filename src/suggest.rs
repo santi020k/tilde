@@ -23,6 +23,14 @@ pub fn suggest(word: &str, scope: &Scope<'_>) -> Vec<String> {
     let shout = word.chars().all(char::is_uppercase);
     // Greek capitals leave out accents, so a candidate is looked up in capitals too.
     let greek_capitals = shout && alphabet == GREEK;
+    // Suggestions are told apart as they are shown: in Greek capitals, `καλημερα` and `καλημέρα`
+    // are both `ΚΑΛΗΜΕΡΑ`. The word itself is never one.
+    let shown_word = if greek_capitals {
+        without_acute(word)
+    } else {
+        letters.iter().collect()
+    };
+    let mut shown = vec![shown_word];
     let mut found: Vec<String> = Vec::new();
     let mut consider = |candidate: String| {
         let written = if greek_capitals {
@@ -30,13 +38,19 @@ pub fn suggest(word: &str, scope: &Scope<'_>) -> Vec<String> {
         } else {
             candidate.clone()
         };
+        let looks = if greek_capitals {
+            without_acute(&written)
+        } else {
+            candidate.clone()
+        };
         if found.len() < LIMIT
-            && !found.contains(&candidate)
+            && !shown.contains(&looks)
             && scope
                 .dictionaries
                 .iter()
                 .any(|dictionary| dictionary.contains_in_full(&written, &candidate))
         {
+            shown.push(looks);
             found.push(candidate);
         }
     };
@@ -138,5 +152,23 @@ mod tests {
         assert_eq!(accents('и', CYRILLIC).collect::<String>(), "ѝ");
         assert_eq!(accents('ι', GREEK).collect::<String>(), "ίϊΐ");
         assert_eq!(without_acute("ΚΑΛΗΜΈΡΑ ΠΡΩΤΕΪΝΗ ΐ"), "ΚΑΛΗΜΕΡΑ ΠΡΩΤΕΪΝΗ ϊ");
+    }
+
+    #[test]
+    fn suggests_each_word_once_as_it_is_written() {
+        let greek = crate::dictionary::Dictionary::Words(
+            ["καλημέρα".to_owned(), "μαΐου".to_owned()].into(),
+        );
+        let scope = Scope {
+            dictionaries: vec![&greek],
+            words: Vec::new(),
+            flagged: Vec::new(),
+            ignore_patterns: Vec::new(),
+            scripts: crate::tokenize::Scripts::LATIN.with(Script::Greek),
+        };
+        // `καλημερα` and `καλημέρα` are both `ΚΑΛΗΜΕΡΑ` in capitals.
+        assert_eq!(suggest("ΚΑΛΗΜΡΑ", &scope), ["ΚΑΛΗΜΕΡΑ"]);
+        assert_eq!(suggest("ΜΑΙΟΥ", &scope), ["ΜΑΪΟΥ"]);
+        assert_eq!(suggest("καλημρα", &scope), ["καλημέρα"]);
     }
 }
