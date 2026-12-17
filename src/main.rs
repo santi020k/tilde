@@ -189,7 +189,7 @@ fn execute(command: Command) -> Result<ExitCode> {
             }
             let store = Store::open()?;
             for language in language::LANGUAGES {
-                let state = if store.has(language) {
+                let state = if store.is_usable(language) {
                     "installed"
                 } else {
                     "not installed"
@@ -237,28 +237,31 @@ fn execute(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The `tilde.toml` that applies here, or a new one in this directory, with its text.
-fn nearest_config() -> Result<(PathBuf, String)> {
+/// The `tilde.toml` that applies here, or a new one in this directory.
+fn nearest_config() -> Result<PathBuf> {
     let directory = std::env::current_dir().context("could not read the current directory")?;
-    let path = Config::find(&directory).unwrap_or_else(|| directory.join(config::FILE_NAMES[0]));
-    let text = if path.exists() {
-        Config::read(&path)?;
-        std::fs::read_to_string(&path)?
+    Ok(Config::find(&directory).unwrap_or_else(|| directory.join(config::FILE_NAMES[0])))
+}
+
+/// The text of a valid `tilde.toml`, or nothing when there is none yet.
+fn read_config(path: &Path) -> Result<String> {
+    if path.exists() {
+        Config::read(path)?;
+        Ok(std::fs::read_to_string(path)?)
     } else {
-        String::new()
-    };
-    Ok((path, text))
+        Ok(String::new())
+    }
 }
 
 fn ignore(words: &[String]) -> Result<()> {
-    let (path, before) = nearest_config()?;
+    let path = nearest_config()?;
+    let before = read_config(&path)?;
     let (after, added) = config::add_words(&before, words)
         .with_context(|| format!("could not edit {}", path.display()))?;
     if added.is_empty() {
         eprintln!("{} already accepts {}", path.display(), words.join(", "));
     } else {
-        std::fs::write(&path, after)
-            .with_context(|| format!("could not write {}", path.display()))?;
+        config::write(&path, &after)?;
         eprintln!("added {} to {}", added.join(", "), path.display());
     }
     Ok(())
@@ -270,10 +273,16 @@ fn add(names: &[String]) -> Result<()> {
         .iter()
         .map(|name| language::require(name))
         .collect::<Result<_>>()?;
-    let (path, before) = nearest_config()?;
+    let path = nearest_config()?;
     let ids: Vec<_> = known.iter().map(|language| language.id()).collect();
-    let after = config::add_languages(&before, &ids)
-        .with_context(|| format!("could not edit {}", path.display()))?;
+    let edit = || -> Result<(String, String)> {
+        let before = read_config(&path)?;
+        let after = config::add_languages(&before, &ids)
+            .with_context(|| format!("could not edit {}", path.display()))?;
+        Ok((before, after))
+    };
+    // A configuration that cannot be edited is worth no download.
+    edit()?;
     let installable: Vec<_> = known
         .iter()
         .filter_map(|language| match language {
@@ -282,11 +291,12 @@ fn add(names: &[String]) -> Result<()> {
         })
         .collect();
     install(&installable)?;
+    // The file may have changed during the download.
+    let (before, after) = edit()?;
     if after == before {
         eprintln!("{} already names {}", path.display(), ids.join(", "));
     } else {
-        std::fs::write(&path, after)
-            .with_context(|| format!("could not write {}", path.display()))?;
+        config::write(&path, &after)?;
         eprintln!("added {} to {}", ids.join(", "), path.display());
     }
     Ok(())
@@ -298,7 +308,7 @@ fn install(languages: &[&language::Language]) -> Result<()> {
     }
     let store = Store::open()?;
     for language in languages {
-        if store.has(language) {
+        if store.is_usable(language) {
             eprintln!("{} is already installed", language.name);
         } else {
             store

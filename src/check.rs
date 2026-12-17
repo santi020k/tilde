@@ -429,7 +429,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::config::{Config, Override};
+    use crate::config::{Accents, Config, Override};
 
     fn unknown_with(config: Config, path: &str, text: &str) -> Vec<String> {
         let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
@@ -563,8 +563,8 @@ mod tests {
 
     #[test]
     fn accents_may_be_left_out_of_words_and_dictionaries() {
-        let config = |require_accents| Config {
-            require_accents,
+        let config = |required| Config {
+            require_accents: Accents::All(required),
             words: vec!["selección".to_owned()],
             ..Config::default()
         };

@@ -47,7 +47,7 @@ skipped, and unknown keys are errors.
 
 ```toml
 languages = ["en", "en-gb"]          # default: ["en"]
-require-accents = true               # false also accepts codigo for código
+require-accents = true               # false also accepts codigo, or a list like ["fr"]
 min-word-length = 4
 use-dictionaries = ["python"]        # in every file, whatever its extension
 ignore-patterns = ['build-\w+']
@@ -159,8 +159,9 @@ languages = ["es"]
 ```
 
 With `require-accents = false` at the top of `tilde.toml`, accents are optional everywhere: `codigo`
-is accepted as well as `código`, in installed languages and in `words`, and `Pérez` matches
-`Perez` in English. `tilde import` sets it when cspell ignored accents.
+is accepted as well as `código`, in installed languages and in `words`, and `Pérez` matches `Perez`
+in English. A list, like `require-accents = ["fr"]`, requires accents only in those languages and
+leaves them optional everywhere else. `tilde import` sets it when cspell ignored accents.
 
 `TILDE_CACHE_DIR` moves the directory for languages, and `TILDE_NPM_REGISTRY` downloads from a
 mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary
