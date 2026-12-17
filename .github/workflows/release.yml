@@ -272,11 +272,13 @@ jobs:
           brew install --formula tilde/check/tilde
           brew test tilde/check/tilde
           brew uninstall --formula tilde/check/tilde
+      # It replaces the test formula in the tap: brew style reads the tap's formulae too, and two
+      # Tilde classes would define install twice.
       - name: Check the formula that the release publishes
         run: |
           node scripts/homebrew-formula.mjs dist > tilde.rb
-          brew style tilde.rb
           cp tilde.rb "$(brew --repository tilde/check)/Formula/tilde.rb"
+          brew style tilde/check/tilde
           # Homebrew 7 loads a formula from another tap only once it is trusted.
           if brew trust --help > /dev/null 2>&1; then brew trust --formula tilde/check/tilde; fi
           brew audit --strict --formula tilde/check/tilde
