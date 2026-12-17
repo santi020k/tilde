@@ -5,9 +5,11 @@ import Layout from "../layouts/Layout.astro";
 
 const install = "curl -fsSL https://tilde.santi020k.com/install.sh | sh";
 
-// Median wall time over the same 129 files. See the note under the chart.
-const seconds = { tilde: 0.05, cspell: 1.85 };
+// Median wall time over the same 9,310 files, without a cache. See the note under the chart.
+const seconds = { tilde: 0.34, other: 14.9 };
 const waves = (value: number) => Math.round(value / seconds.tilde);
+// The longest row sets the length of one tilde, so both rows draw on the same scale.
+const most = waves(Math.max(seconds.tilde, seconds.other));
 
 const dictionaries = [
   ["web, npm", "JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte"],
@@ -66,14 +68,14 @@ const quality = `tasks:
 	</section>
 
 	<section class="page speed" aria-labelledby="speed">
-		<h2 id="speed">Each tilde is 0.05 seconds</h2>
-		<dl>
+		<h2 id="speed">Each tilde is {seconds.tilde} seconds</h2>
+		<dl style={`--most:${most}`}>
 			<dt>tilde</dt>
 			<dd><span class="waves" style={`--count:${waves(seconds.tilde)}`}></span><span>{seconds.tilde} s</span></dd>
-			<dt>cspell</dt>
-			<dd><span class="waves" style={`--count:${waves(seconds.cspell)}`}></span><span>{seconds.cspell} s</span></dd>
+			<dt>Node.js checker</dt>
+			<dd><span class="waves" style={`--count:${waves(seconds.other)}`}></span><span>{seconds.other} s</span></dd>
 		</dl>
-		<p class="method">Median wall time to check 129 files (about 45,000 lines) from the <a href="https://github.com/santi020k/quality">quality</a> repository with default settings on an Apple M5 Pro. tilde 0.1.0 and cspell 10.7.0, without a cache. The two use different word lists, so their findings differ.</p>
+		<p class="method">Median wall time of five runs to check the 9,310 files (about 1.2 million lines) of the <a href="https://lumen.santi020k.com">Lumen</a> repository on an Apple M5 Pro, without a cache: tilde 1.1.0 and a widely used spell checker that runs on Node.js. With their caches warm, tilde takes 0.06 s and the other 3.3 s. Both used Lumen's own word list, which <code>tilde import</code> carried over, and both found the same typos added to its files.</p>
 	</section>
 
 	<section class="page split" aria-labelledby="dictionaries">
@@ -133,8 +135,8 @@ const quality = `tasks:
 	.fine { color: hsl(var(--ink-muted)); }
 	dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.25rem 1.5rem; margin: 2rem 0 1.5rem; font-size: 1.1875rem; font-weight: 600; }
 	dd { display: flex; align-items: center; gap: .75rem; margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-	/* 37 tildes and the label share the row, so one tilde is the same length in both. */
-	.waves { --one: calc((min(100vw - var(--gutter) * 2, var(--page)) - 10rem) / 37); flex: none; width: calc(var(--one) * var(--count)); height: clamp(.6rem, 2vw, 1rem); background: hsl(var(--mark)); -webkit-mask: var(--wave) 0 50% / var(--one) 100% repeat-x; mask: var(--wave) 0 50% / var(--one) 100% repeat-x; }
+	/* The longest row's tildes and the labels share the row, so one tilde is the same length in both. */
+	.waves { --one: calc((min(100vw - var(--gutter) * 2, var(--page)) - 15rem) / var(--most)); flex: none; width: calc(var(--one) * var(--count)); height: clamp(.6rem, 2vw, 1rem); background: hsl(var(--mark)); -webkit-mask: var(--wave) 0 50% / var(--one) 100% repeat-x; mask: var(--wave) 0 50% / var(--one) 100% repeat-x; }
 	.method { max-width: 68ch; font-size: .9375rem; color: hsl(var(--ink-muted)); }
 	table { width: 100%; border-collapse: collapse; font-size: 1rem; }
 	th, td { padding: .65rem 1rem .65rem 0; border-bottom: 1px solid hsl(var(--line)); text-align: left; vertical-align: baseline; }
@@ -151,6 +153,6 @@ const quality = `tasks:
 	@media (max-width: 40rem) {
 		dl { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 		dd { flex-wrap: wrap; gap: .25rem .75rem; margin-bottom: 1rem; }
-		.waves { --one: calc((100vw - var(--gutter) * 2) / 37); }
+		.waves { --one: calc((100vw - var(--gutter) * 2) / var(--most)); }
 	}
 </style>
