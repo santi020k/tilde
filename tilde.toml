@@ -30,9 +30,8 @@ words = [
 [[overrides]]
 files = ["site/"]
 words = [
-  "dotless",
+  "barlow",
   "fontsource",
-  "gabarito",
   "hyperlegible",
   "kwargs",
   "prefrences",

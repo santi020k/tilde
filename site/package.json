@@ -14,13 +14,12 @@
   "dependencies": {
     "@fontsource-variable/atkinson-hyperlegible-mono": "^5.2.0",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.2.0",
-    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
     "@santi020k/lumen-astro": "6.1.0",
     "astro": "^7.5.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
-    "@fontsource/gabarito": "^5.3.1",
     "opentype.js": "^2.0.2",
     "sharp": "0.35.5",
     "typescript": "^6.0.3",
