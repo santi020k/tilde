@@ -1,16 +1,25 @@
 #!/bin/sh
+# Installs the tilde binary for this machine from a GitHub release, after checking its SHA-256
+# checksum. Without a version, it installs the latest release:
+#   curl -fsSL https://tilde.santi020k.com/install.sh | sh
+#   curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
 set -eu
 
-repository=${1:-}
-version=${2:-latest}
-
 usage() {
-    echo "Usage: install.sh OWNER/REPOSITORY [VERSION]" >&2
-    echo "Example: install.sh santi020k/tilde v0.5.0" >&2
+    echo "Usage: install.sh [OWNER/REPOSITORY] [VERSION]" >&2
+    echo "Example: install.sh v0.5.0" >&2
     exit 2
 }
 
-[ -n "$repository" ] || usage
+# The repository comes first when it is given, as earlier instructions and Quality pass it.
+repository=santi020k/tilde
+version=latest
+case ${1:-} in
+    */*) repository=$1; version=${2:-latest}; [ $# -le 2 ] || usage ;;
+    "") [ $# -eq 0 ] || usage ;;
+    *) version=$1; [ $# -eq 1 ] || usage ;;
+esac
+
 owner=${repository%%/*}
 name=${repository#*/}
 [ -n "$owner" ] && [ -n "$name" ] && [ "$name" = "${name#*/}" ] || usage

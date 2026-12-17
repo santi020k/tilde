@@ -6,9 +6,14 @@ on:
     branches: [main]
     paths: [Cargo.toml]
   workflow_dispatch:
-  # Builds and installs every package without publishing it.
+  # Builds and installs every package, from npm too, without publishing it.
   pull_request:
-    paths: [.github/workflows/release.yml, install.sh]
+    paths:
+      - .github/workflows/release.yml
+      - install.sh
+      - install.ps1
+      - npm/**
+      - scripts/npm-packages.mjs
 
 permissions:
   contents: read
@@ -126,16 +131,244 @@ jobs:
           TILDE_RELEASE_BASE_URL="file://$(cd served && { pwd -W 2>/dev/null || pwd; } | sed 's#^\([A-Za-z]:\)#/\1#')" \
             sh install.sh santi020k/tilde "$TAG"
           test "$(installed/tilde --version | tr -d '\r')" = "tilde ${TAG#v}"
+      # Runs install.ps1 the way its documentation does, with `irm | iex`, in PowerShell 7 and in
+      # Windows PowerShell 5.1. The server sends it as text/plain, like the website.
+      - name: Install with PowerShell
+        if: runner.os == 'Windows'
+        run: |
+          served="served-ps1/santi020k/tilde/releases/download/$TAG"
+          mkdir -p "$served"
+          cp dist/* "$served/"
+          cp install.ps1 served-ps1/
+          python - <<'EOF' &
+          import functools, http.server
+          http.server.SimpleHTTPRequestHandler.extensions_map[".ps1"] = "text/plain; charset=utf-8"
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory="served-ps1")
+          http.server.ThreadingHTTPServer(("127.0.0.1", 8765), handler).serve_forever()
+          EOF
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for _ in $(seq 1 20); do
+            curl -fsS -o /dev/null http://127.0.0.1:8765/install.ps1 && break
+            sleep 1
+          done
+          export TILDE_RELEASE_BASE_URL=http://127.0.0.1:8765 TILDE_VERSION="$TAG"
+          for shell in pwsh powershell; do
+            TILDE_INSTALL_DIR="$(cygpath -w "$PWD/installed-$shell")" \
+              "$shell" -NoProfile -Command 'irm http://127.0.0.1:8765/install.ps1 | iex'
+            test "$("installed-$shell/tilde.exe" --version | tr -d '\r')" = "tilde ${TAG#v}"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: tilde-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
+
+  npm:
+    name: Pack the npm packages
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: tilde-*
+          path: dist
+          merge-multiple: true
+      - name: Pack @santi020k/tilde and a package for each binary
+        run: |
+          node scripts/npm-packages.mjs dist npm-packages
+          mkdir packs
+          for directory in npm-packages/*/; do
+            npm pack "$directory" --pack-destination packs
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm
+          path: packs/
+          if-no-files-found: error
+
+  npm-test:
+    name: Install from npm on ${{ matrix.package }}
+    needs: [prepare, npm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, package: linux-x64-gnu }
+          - { runner: ubuntu-22.04-arm, package: linux-arm64-gnu }
+          - { runner: macos-15, package: darwin-arm64 }
+          - { runner: windows-2022, package: win32-x64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm
+          path: packs
+      # The binary packages are not on npm yet, so the one for this machine is installed beside
+      # @santi020k/tilde, where its launcher finds it.
+      - name: Install the packed packages and run tilde
+        run: |
+          version=${TAG#v}
+          mkdir project
+          cd project
+          npm init -y > /dev/null
+          npm install --omit=optional --no-audit --no-fund "../packs/santi020k-tilde-$version.tgz" \
+            "../packs/santi020k-tilde-${{ matrix.package }}-$version.tgz"
+          # `--` keeps npm from reading tilde's arguments as its own, like `--version`.
+          test "$(npm exec --no -- tilde --version | tr -d '\r')" = "tilde $version"
+          printf 'A sentense with a typo.\n' > notes.md
+          status=0
+          npm exec --no -- tilde check notes.md || status=$?
+          test "$status" = 1
+      - name: Run tilde from PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: project
+        run: |
+          $output = npm exec --no -- tilde --version
+          if ($output -ne "tilde $($env:TAG.Substring(1))") { throw "tilde --version printed $output" }
+
+  # npm comes before the GitHub release: a run that stops here publishes no release, and running it
+  # again publishes only what npm does not have.
+  npm-publish:
+    name: Publish to npm
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, npm, npm-test]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@santi020k/tilde
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      # npm trusted publishing (OIDC) needs a recent npm; no NPM_TOKEN is stored.
+      - name: Install npm with trusted publishing support
+        run: |
+          npm install --global npm@12.1.0
+          test "$(npm --version)" = "12.1.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm
+          path: packs
+      - name: Publish the packages that npm does not have
+        run: |
+          version=${TAG#v}
+          main="packs/santi020k-tilde-$version.tgz"
+          test -f "$main"
+          tag=()
+          case "$version" in *-*) tag=(--tag next) ;; esac
+          publish() {
+            name=$(tar -xzOf "$1" package/package.json | jq -r .name)
+            if [ "$(npm view "$name@$version" version 2> /dev/null)" = "$version" ]; then
+              echo "$name@$version is already on npm."
+              return
+            fi
+            npm publish "$1" --access public --provenance "${tag[@]}" || {
+              echo "::error::Could not publish $name. A package that npm does not have yet needs a placeholder and a trusted publisher first. See Releasing in README.md."
+              return 1
+            }
+          }
+          # The binaries come first, so that @santi020k/tilde never names one that npm lacks.
+          for tarball in packs/*.tgz; do
+            if [ "$tarball" != "$main" ]; then publish "$tarball"; fi
+          done
+          publish "$main"
+      - name: Install the published package
+        run: |
+          version=${TAG#v}
+          # npm takes a few minutes to process a new version: the placeholders took about three. A
+          # try before the binaries are served can leave an install without one in npx's cache, so
+          # each try starts with an empty cache and fresh metadata.
+          for _ in $(seq 1 60); do
+            rm -rf "$(npm config get cache)/_npx"
+            if output=$(npm exec --yes --prefer-online --package "@santi020k/tilde@$version" -- tilde --version); then
+              test "$output" = "tilde $version"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::npm does not install @santi020k/tilde@$version."
+          exit 1
+
+  # Like npm, crates.io comes before the GitHub release, and running it again skips a version that
+  # crates.io already has. `cargo publish` builds the packaged crate before it uploads it.
+  crates-publish:
+    name: Publish to crates.io
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/tilde-cli
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@2f23094580934550665656a20a304b836fc9c39b # 1.85.0
+      - id: crates
+        name: Check whether crates.io has the version
+        run: |
+          version=${TAG#v}
+          # crates.io refuses a client that does not name itself.
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -A "tilde-release (github.com/$GITHUB_REPOSITORY)" \
+            "https://crates.io/api/v1/crates/tilde-cli/$version")
+          case "$status" in
+            200)
+              echo "tilde-cli $version is already on crates.io."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::Could not check whether crates.io has tilde-cli $version (HTTP $status)."
+              exit 1
+              ;;
+          esac
+      # crates.io trusted publishing (OIDC) gives a token that lasts for this job; none is stored.
+      - id: auth
+        if: steps.crates.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish tilde-cli
+        if: steps.crates.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          cargo publish --locked || {
+            echo "::error::Could not publish tilde-cli. crates.io needs the crate and a trusted publisher first. See Releasing in README.md."
+            exit 1
+          }
 
   publish:
     name: Publish
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build]
+    needs: [prepare, build, npm-publish, crates-publish]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
@@ -146,6 +379,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          pattern: tilde-*
           path: dist
           merge-multiple: true
       - name: Create the release

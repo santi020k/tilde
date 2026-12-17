@@ -4,7 +4,7 @@
   "commit": false,
   "access": "restricted",
   "baseBranch": "main",
-  "changedFilePatterns": ["src/**", "dictionaries/**", "Cargo.toml", "install.sh"],
+  "changedFilePatterns": ["src/**", "dictionaries/**", "Cargo.toml", "install.sh", "install.ps1", "npm/**"],
   "format": false,
   "ignore": ["tilde-site"],
   "privatePackages": {

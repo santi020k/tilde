@@ -1,5 +1,5 @@
 ignore-patterns = ['"(?:nrtabf|abcdefg)[^"]+"']
-words = ["LOCALAPPDATA", "col·lecció", "c2patool", "pbxproj", "quiubo", "rsplit", "santi", "cadigo", "cesky", "codigo", "código", "český", "IŞIK", "ışık", "Spracheinstellungen", "msvc", "rposition", "bokmål", "Pérez", "prelint", "selección", "seleccion", "Ángela", "safelist"]
+words = ["LOCALAPPDATA", "col·lecció", "c2patool", "pbxproj", "quiubo", "rsplit", "santi", "cadigo", "cesky", "codigo", "código", "český", "IŞIK", "ışık", "Spracheinstellungen", "msvc", "rposition", "bokmål", "Pérez", "prelint", "selección", "seleccion", "Ángela", "safelist", "binstall"]
 
 [files]
 exclude = ["THIRD_PARTY.md", "dictionaries/", "site/src/demo/"]
@@ -43,6 +43,11 @@ words = [
   "wordmark",
   "workerd",
 ]
+
+# PowerShell and glibc names that the Windows installer and the npm packages use.
+[[overrides]]
+files = ["install.ps1", "npm/", "scripts/"]
+words = ["LASTEXITCODE", "libc", "notcontains", "notmatch", "USERPROFILE"]
 
 # Tools the repository runs on itself.
 [[overrides]]
