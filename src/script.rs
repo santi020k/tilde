@@ -19,7 +19,9 @@ pub enum Scripts {
     Found(String, Selection),
     /// Scripts that select different files.
     Conflict(Vec<String>),
-    /// No script that this can read.
+    /// Scripts that run cspell in a way this cannot read.
+    Unreadable(Vec<String>),
+    /// No script that selects files for cspell.
     Missing,
 }
 
@@ -76,12 +78,29 @@ pub fn read(configuration: &Path) -> Scripts {
     };
 
     let mut found: Vec<(String, Selection)> = Vec::new();
+    let mut unreadable = Vec::new();
     for (name, script) in package.scripts {
-        for command in commands(&script).unwrap_or_default() {
-            if let Some(selection) = selection(&command, configuration) {
-                found.push((name.clone(), selection));
+        let Some(commands) = commands(&script) else {
+            if script
+                .split(|character: char| character.is_whitespace() || "&|;()".contains(character))
+                .any(|word| word == "cspell")
+            {
+                unreadable.push(name);
+            }
+            continue;
+        };
+        for command in commands {
+            match selection(&command, configuration) {
+                Command::Selects(selection) => found.push((name.clone(), selection)),
+                Command::Unreadable => unreadable.push(name.clone()),
+                Command::Unrelated => {}
             }
         }
+    }
+    if !unreadable.is_empty() {
+        // The readable scripts alone would leave files unchecked.
+        unreadable.dedup();
+        return Scripts::Unreadable(unreadable);
     }
     if found.is_empty() {
         return Scripts::Missing;
@@ -95,14 +114,23 @@ pub fn read(configuration: &Path) -> Scripts {
     Scripts::Found(name, selection)
 }
 
-/// Reads one command, or returns nothing when it is not a cspell check that this understands.
-fn selection(command: &[String], configuration: &Path) -> Option<Selection> {
-    let start = command.iter().position(|word| word == "cspell")?;
+enum Command {
+    Selects(Selection),
+    /// A cspell check with an option that this does not know.
+    Unreadable,
+    /// Not a check with this configuration, or one that names no files.
+    Unrelated,
+}
+
+fn selection(command: &[String], configuration: &Path) -> Command {
+    let Some(start) = command.iter().position(|word| word == "cspell") else {
+        return Command::Unrelated;
+    };
     if !command[..start]
         .iter()
         .all(|word| RUNNERS.contains(&word.as_str()) || word.contains('='))
     {
-        return None;
+        return Command::Unrelated;
     }
     let mut words = command[start + 1..].iter().peekable();
     words.next_if(|word| *word == "lint");
@@ -123,21 +151,25 @@ fn selection(command: &[String], configuration: &Path) -> Option<Selection> {
         }
         let (option, value) = match word.split_once('=') {
             Some((option, value)) => (option, value.to_owned()),
-            None => (word.as_str(), words.next()?.clone()),
+            None => match words.next() {
+                Some(value) => (word.as_str(), value.clone()),
+                None => return Command::Unreadable,
+            },
         };
         match option {
             "--exclude" | "-e" => selection.exclude.push(value),
             "--config" | "-c" => {
-                if Path::new(&value).file_name() != configuration.file_name() {
-                    return None;
+                let directory = configuration.parent().unwrap_or_else(|| Path::new("."));
+                if !is_same_file(&directory.join(value), configuration) {
+                    return Command::Unrelated;
                 }
             }
             _ if IGNORED_OPTIONS.contains(&option) => {}
-            _ => return None,
+            _ => return Command::Unreadable,
         }
     }
     if patterns.is_empty() {
-        return None;
+        return Command::Unrelated;
     }
 
     let (excluded, included): (Vec<_>, Vec<_>) = patterns
@@ -150,7 +182,15 @@ fn selection(command: &[String], configuration: &Path) -> Option<Selection> {
     if !included.iter().any(every_file) {
         selection.include = included.iter().map(|pattern| rooted(pattern)).collect();
     }
-    Some(selection)
+    Command::Selects(selection)
+}
+
+fn is_same_file(left: &Path, right: &Path) -> bool {
+    match (left.canonicalize(), right.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        // Comparing components ignores `./`.
+        _ => left.components().eq(right.components()),
+    }
 }
 
 /// A command line pattern starts at the project root, where `.gitignore` syntax needs a `/`.
@@ -245,6 +285,30 @@ mod tests {
         ] {
             assert_eq!(select(script), None, "{script}");
         }
+    }
+
+    #[test]
+    fn tells_unreadable_scripts_from_unrelated_ones() {
+        let read_beside = |script: &str| {
+            read_scripts(&serde_json::json!({ "all": script, "spell": "cspell '**/*.md'" }))
+        };
+        for script in ["cspell $FILES", "tsc && cspell '**' --file-list files.txt"] {
+            assert_eq!(
+                read_beside(script),
+                Scripts::Unreadable(vec!["all".to_owned()]),
+                "{script}"
+            );
+        }
+        for script in [
+            "echo $HOME",
+            "cspell '**' --config other/cspell.config.yaml",
+        ] {
+            assert!(
+                matches!(read_beside(script), Scripts::Found(..)),
+                "{script}"
+            );
+        }
+        assert!(select("cspell docs --config ./cspell.config.yaml").is_some());
     }
 
     #[test]

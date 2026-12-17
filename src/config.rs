@@ -160,6 +160,19 @@ impl Config {
     }
 }
 
+/// Replaces `tilde.toml` at once, so that an interruption leaves the old one whole.
+pub fn write(path: &Path, text: &str) -> Result<()> {
+    // Writes through a symbolic link instead of replacing it.
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let permissions = std::fs::metadata(&target).map(|metadata| metadata.permissions());
+    language::replace(&target, text.as_bytes())?;
+    if let Ok(permissions) = permissions {
+        std::fs::set_permissions(&target, permissions)
+            .with_context(|| format!("could not set the permissions of {}", target.display()))?;
+    }
+    Ok(())
+}
+
 /// Adds languages to the text of a `tilde.toml`, keeping its comments and layout.
 pub fn add_languages(text: &str, ids: &[&str]) -> Result<String> {
     let mut document: toml_edit::DocumentMut = text.parse()?;
