@@ -126,10 +126,67 @@ built_in!(
     "kotlin",
     "python",
     "shell",
+    "go",
+    "cpp",
+    "dotnet",
+    "php",
+    "ruby",
+    "sql",
+    "lua",
+    "dart",
+    "powershell",
+    "latex",
+    "terraform",
+    "haskell",
+    "scala",
+    "elixir",
+    "r",
+    "julia",
+    "zig",
+    "makefile",
 );
 
 /// The dictionaries that apply to every file, whatever its language. cspell turns on the same.
 pub const ALWAYS: &[&str] = &["software", "aws", "cryptocurrencies"];
+
+/// The built-in dictionary that has the words of a cspell dictionary, by its cspell name.
+pub fn from_cspell(name: &str) -> Option<&'static str> {
+    let built_in = match name {
+        "softwareTerms"
+        | "software-terms"
+        | "software-tools"
+        | "coding-compound-terms"
+        | "computing-acronyms"
+        | "networking-terms"
+        | "web-services"
+        | "companies"
+        | "filetypes"
+        | "public-licenses"
+        | "fullstack"
+        | "git"
+        | "docker"
+        | "k8s"
+        | "markdown" => "software",
+        "typescript"
+        | "node"
+        | "html"
+        | "css"
+        | "fonts"
+        | "html-symbol-entities"
+        | "svelte"
+        | "vue" => "web",
+        "golang" => "go",
+        "c" | "cpp-refined" | "cpp-legacy" | "cpp-compound-words" | "cuda" => "cpp",
+        "csharp" | "fsharp" => "dotnet",
+        "java" => "kotlin",
+        "bash" | "shellscript" => "shell",
+        "data-science" | "data-science-models" | "data-science-tools" => "python",
+        "rust-crates" => "rust",
+        "flutter" => "dart",
+        _ => return BUILT_IN.iter().copied().find(|known| *known == name),
+    };
+    Some(built_in)
+}
 
 /// Words that may be written together, like `page` and `error` in `pageerror`.
 static COMPOUNDS: LazyLock<fst::Set<&'static [u8]>> = LazyLock::new(|| {
@@ -158,19 +215,71 @@ pub fn built_in(name: &str) -> Result<Dictionary> {
     Ok(Dictionary::Compiled(fst::Set::new(Cow::Borrowed(bytes))?))
 }
 
-/// The built-in dictionaries a file needs beyond its languages and `software`.
-pub fn for_extension(extension: &str) -> &'static [&'static str] {
+/// The built-in dictionaries a file needs beyond its languages and the ones in `ALWAYS`, by its
+/// name, like `Makefile`, or else by its extension, in any case.
+pub fn for_file(name: &str) -> &'static [&'static str] {
+    let name = name.to_ascii_lowercase();
+    if let Some(found) = for_name(&name) {
+        return found;
+    }
+    // A name that only starts with a dot, like `.bashrc`, has no extension.
+    let extension = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => extension,
+        _ => "",
+    };
+    for_extension(extension)
+}
+
+/// Files whose names, not their extensions, say what they hold.
+fn for_name(name: &str) -> Option<&'static [&'static str]> {
+    let found: &'static [&'static str] = match name {
+        "makefile" | "gnumakefile" => &["makefile"],
+        "gemfile" | "rakefile" | "podfile" | "fastfile" | "appfile" | "matchfile" | "brewfile"
+        | "vagrantfile" | "guardfile" | "dangerfile" => &["ruby"],
+        "go.mod" | "go.work" => &["go"],
+        "cmakelists.txt" => &["cpp"],
+        ".bashrc" | ".bash_profile" | ".bash_aliases" | ".zshrc" | ".zprofile" | ".zshenv"
+        | ".profile" | ".envrc" | "pkgbuild" => &["shell"],
+        _ => return None,
+    };
+    Some(found)
+}
+
+fn for_extension(extension: &str) -> &'static [&'static str] {
     match extension {
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "json" | "jsonc"
-        | "json5" | "md" | "mdx" | "astro" | "vue" | "svelte" | "html" | "yml" | "yaml" => {
-            &["web", "npm"]
-        }
-        "css" | "scss" | "less" | "svg" | "xml" => &["web"],
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "ets" | "json" | "jsonc"
+        | "json5" | "md" | "mdx" | "markdown" | "astro" | "vue" | "svelte" | "html" | "htm"
+        | "xhtml" | "yml" | "yaml" | "graphql" | "gql" | "hbs" | "handlebars" | "pug" | "jade"
+        | "ejs" | "njk" | "liquid" => &["web", "npm"],
+        "css" | "scss" | "sass" | "less" | "styl" | "svg" | "xml" => &["web"],
+        "php" | "phtml" => &["php", "web", "npm"],
         "rs" | "toml" => &["rust"],
-        "swift" | "m" | "mm" | "h" => &["swift"],
-        "kt" | "kts" | "java" | "gradle" => &["kotlin"],
-        "py" | "pyi" => &["python"],
-        "sh" | "bash" | "zsh" | "fish" => &["shell"],
+        "swift" => &["swift"],
+        // Objective-C, and the headers that C, C++, and Objective-C share.
+        "m" | "mm" | "h" => &["swift", "cpp"],
+        "c" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "inl"
+        | "tpp" | "cu" | "cuh" | "ino" => &["cpp"],
+        "kt" | "kts" | "java" | "gradle" | "groovy" => &["kotlin"],
+        "py" | "pyi" | "pyw" | "ipynb" => &["python"],
+        "sh" | "bash" | "zsh" | "fish" | "ksh" => &["shell"],
+        "go" => &["go"],
+        "cs" | "csx" | "fs" | "fsi" | "fsx" | "vb" | "razor" | "cshtml" | "csproj" | "fsproj"
+        | "vbproj" | "sln" => &["dotnet"],
+        "rb" | "rake" | "gemspec" | "ru" => &["ruby"],
+        "erb" => &["ruby", "web"],
+        "sql" | "psql" | "pgsql" | "plsql" => &["sql"],
+        "lua" | "luau" => &["lua"],
+        "dart" => &["dart"],
+        "ps1" | "psm1" | "psd1" => &["powershell"],
+        "tex" | "latex" | "ltx" | "sty" | "cls" | "bib" | "dtx" | "ins" => &["latex"],
+        "tf" | "tfvars" | "hcl" => &["terraform"],
+        "hs" | "lhs" | "cabal" => &["haskell"],
+        "scala" | "sc" | "sbt" => &["scala"],
+        "ex" | "exs" | "heex" | "eex" | "leex" => &["elixir"],
+        "r" | "rmd" => &["r"],
+        "jl" => &["julia"],
+        "zig" | "zon" => &["zig"],
+        "mk" | "mak" | "make" => &["makefile"],
         _ => &[],
     }
 }
@@ -511,6 +620,39 @@ mod tests {
         let path = temp.path().join("words");
         std::fs::write(&path, text).unwrap();
         Dictionary::load(&path, require_accents).unwrap()
+    }
+
+    #[test]
+    fn a_file_gets_the_dictionaries_of_its_name_or_extension() {
+        assert_eq!(for_file("main.go"), ["go"]);
+        assert_eq!(for_file("analysis.R"), ["r"]);
+        assert_eq!(for_file("query.SQL"), ["sql"]);
+        assert_eq!(for_file("Makefile"), ["makefile"]);
+        assert_eq!(for_file("Gemfile"), ["ruby"]);
+        assert_eq!(for_file("go.mod"), ["go"]);
+        assert_eq!(for_file(".zshrc"), ["shell"]);
+        assert_eq!(for_file("view.h"), ["swift", "cpp"]);
+        assert_eq!(for_file("index.php"), ["php", "web", "npm"]);
+        assert_eq!(for_file("page.ets"), ["web", "npm"]);
+        assert!(for_file(".gitignore").is_empty());
+        assert!(for_file("notes.txt").is_empty());
+        // Every name it gives is built in.
+        for name in [
+            "a.ts", "a.cs", "a.dart", "a.tex", "a.tf", "a.ex", "a.jl", "a.zig", "a.mk",
+        ] {
+            assert!(for_file(name).iter().all(|found| BUILT_IN.contains(found)));
+        }
+    }
+
+    #[test]
+    fn cspell_dictionaries_become_the_built_in_ones_with_their_words() {
+        assert_eq!(from_cspell("golang"), Some("go"));
+        assert_eq!(from_cspell("typescript"), Some("web"));
+        assert_eq!(from_cspell("csharp"), Some("dotnet"));
+        assert_eq!(from_cspell("java"), Some("kotlin"));
+        assert_eq!(from_cspell("softwareTerms"), Some("software"));
+        assert_eq!(from_cspell("python"), Some("python"));
+        assert_eq!(from_cspell("en-common-misspellings"), None);
     }
 
     #[test]

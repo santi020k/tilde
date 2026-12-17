@@ -1,4 +1,13 @@
 # Words the upstream lists lack. Built into `rust`.
+condvar
 hexdigit
+nocapture
 peekable
+replacen
 rfind
+rmatches
+rposition
+rsplit
+rsplitn
+splitn
+uninit

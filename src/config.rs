@@ -600,12 +600,12 @@ impl Rules {
         {
             ignore_patterns.push(&NPM_SCRIPT_HOOKS);
         }
-        let extension = relative
-            .extension()
-            .and_then(|extension| extension.to_str())
+        let name = relative
+            .file_name()
+            .and_then(|name| name.to_str())
             .unwrap_or_default();
         indexes.extend(
-            dictionary::for_extension(extension)
+            dictionary::for_file(name)
                 .iter()
                 .map(|name| self.by_name[*name]),
         );

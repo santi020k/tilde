@@ -272,18 +272,30 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let is_custom = |name: &String| dictionaries.iter().any(|custom| custom.name == *name);
+    // A cspell dictionary becomes the built-in one that has its words. Those that tilde uses in
+    // every file need no mention.
     let known = |names: Vec<String>, skip_custom: bool, notes: &mut Vec<String>| -> Vec<String> {
-        names
-            .into_iter()
-            .filter(|name| !(skip_custom && is_custom(name)))
-            .filter(|name| {
-                let found = is_custom(name) || dictionary::BUILT_IN.contains(&name.as_str());
-                if !found {
-                    notes.push(format!("dictionary `{name}` has no equivalent"));
+        let mut found: Vec<String> = Vec::new();
+        for name in names {
+            let translated = if is_custom(&name) {
+                if skip_custom {
+                    continue;
                 }
-                found
-            })
-            .collect()
+                name
+            } else if let Some(built_in) = dictionary::from_cspell(&name) {
+                if dictionary::ALWAYS.contains(&built_in) {
+                    continue;
+                }
+                built_in.to_owned()
+            } else {
+                notes.push(format!("dictionary `{name}` has no equivalent"));
+                continue;
+            };
+            if !found.contains(&translated) {
+                found.push(translated);
+            }
+        }
+        found
     };
     let (named, others) = split_languages(source.dictionaries, &is_custom);
     for id in named {
@@ -707,6 +719,20 @@ mod tests {
         assert_eq!(config.use_dictionaries, ["python"]);
         assert_eq!(config.overrides[0].files, ["docs/**"]);
         assert_eq!(notes.len(), 2);
+    }
+
+    #[test]
+    fn cspell_dictionaries_become_built_in_ones() {
+        let (config, notes) = import_text(
+            "files: ['**']\ndictionaries: [golang, typescript, node, softwareTerms, companies, csharp, en-common-misspellings]\noverrides: [{filename: 'db/**', dictionaries: [sql]}]\n",
+        );
+        // `softwareTerms` and `companies` apply to every file in tilde already.
+        assert_eq!(config.use_dictionaries, ["go", "web", "dotnet"]);
+        assert_eq!(config.overrides[0].use_dictionaries, ["sql"]);
+        assert_eq!(
+            notes,
+            ["dictionary `en-common-misspellings` has no equivalent"]
+        );
     }
 
     #[test]
