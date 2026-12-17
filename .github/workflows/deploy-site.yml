@@ -3,7 +3,15 @@ name: Deploy site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/deploy-site.yml"]
+    # The site serves install.sh and install.ps1 from the root of the repository.
+    paths:
+      - site/**
+      - install.sh
+      - install.ps1
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/deploy-site.yml
   workflow_dispatch:
 
 permissions:

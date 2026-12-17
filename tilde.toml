@@ -44,6 +44,12 @@ words = [
   "workerd",
 ]
 
+# PowerShell, glibc, and Homebrew names that the installers and packaging scripts use, and the
+# misspelling that the Homebrew formula's test looks for.
+[[overrides]]
+files = ["install.ps1", "npm/", "scripts/"]
+words = ["LASTEXITCODE", "libc", "notcontains", "notmatch", "sentense", "testpath", "USERPROFILE"]
+
 # Tools the repository runs on itself.
 [[overrides]]
 files = ["package.json", "quality.yml", "site/README.md"]

@@ -2,11 +2,33 @@ tilde checks source code and documentation on its own, in CI, before a commit, o
 
 ## Install
 
-The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another directory.
+With [Homebrew](https://brew.sh), on macOS or Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
+brew install santi020k/tap/tilde
 ```
+
+In a JavaScript project, add it to the development dependencies, so that everyone on the project and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
+
+```sh
+pnpm add -D @santi020k/tilde
+```
+
+npm installs only the binary for your platform, from an optional dependency, and runs no install script. There are binaries for macOS and Linux on arm64 and x64, and for Windows on x64.
+
+Anywhere else, the installer downloads the binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and puts it in `~/.local/bin`:
+
+```sh
+curl -fsSL https://tilde.santi020k.com/install.sh | sh
+```
+
+In PowerShell on Windows, it puts it in `%LOCALAPPDATA%\Programs\tilde` and adds that to your `PATH`:
+
+```powershell
+irm https://tilde.santi020k.com/install.ps1 | iex
+```
+
+Both install the latest release. To install a version, pass it to the script, like `sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set `TILDE_INSTALL_DIR` to use another directory.
 
 With Rust 1.85 or later:
 
@@ -169,11 +191,13 @@ In GitHub Actions, without Quality:
 ```yaml
 - name: Install tilde
   run: |
-    curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
+    curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 - run: tilde install
 - run: tilde check --format github
 ```
+
+When tilde is in the project's development dependencies, install those instead, then run `pnpm exec tilde install` and `pnpm exec tilde check --format github`.
 
 `tilde install` does nothing when `tilde.toml` names only built-in languages.
 
@@ -245,4 +269,4 @@ tilde check
 
 The import carries over the languages and the accent policy that cspell applied, `words`, `ignoreWords`, `flagWords`, `dictionaryDefinitions`, `ignorePaths`, `ignoreRegExpList`, `overrides`, `files`, `minWordLength`, and `enableGlobDot`. Without `files`, it takes the files to check from the cspell script in the `package.json` beside the configuration. `cspell:` comments keep working, so no file needs to change. The two use different word lists, so a few findings may differ the first time you run `tilde check`.
 
-When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its scripts, and any recommendation of its editor extension, which would underline the project's words without its configuration.
+When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its scripts, and any recommendation of its editor extension, which would underline the project's words without its configuration. In a JavaScript project, `@santi020k/tilde` takes the place of the package, and `tilde check` the place of its scripts.
