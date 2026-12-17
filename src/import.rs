@@ -338,7 +338,16 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     let (left_out, selected): (Vec<_>, Vec<_>) = globs(&source.files, &mut notes)
         .into_iter()
         .partition(|glob| glob.starts_with('!'));
-    let include: Vec<_> = selected.into_iter().map(rooted).collect();
+    let mut include: Vec<_> = selected.into_iter().map(rooted).collect();
+    let untranslated = |glob: &String| !glob.starts_with('!') && is_unsupported(glob);
+    if source.files.iter().any(untranslated) {
+        // The rest of the list alone would leave files unchecked.
+        include.clear();
+        notes.push(
+            "tilde checks every file, because part of `files` is not supported; set `include` under `[files]`"
+                .to_owned(),
+        );
+    }
     let mut exclude = globs(&source.ignore_paths, &mut notes);
     exclude.extend(left_out.iter().map(|glob| glob[1..].to_owned()));
     if !source.enable_glob_dot {
@@ -439,21 +448,23 @@ fn globs(globs: &[String], notes: &mut Vec<String>) -> Vec<String> {
             notes.push(format!("file pattern `{glob}` is not supported"));
             continue;
         }
-        translated.extend(
-            braces(glob)
-                .into_iter()
-                .map(|glob| match glob.strip_prefix("./") {
-                    Some(rest) => format!("/{rest}"),
-                    None => glob,
-                }),
-        );
+        translated.extend(braces(glob).into_iter().map(|glob| {
+            let (negation, path) = match glob.strip_prefix('!') {
+                Some(path) => ("!", path),
+                None => ("", glob.as_str()),
+            };
+            match path.strip_prefix("./") {
+                Some(rest) => format!("{negation}/{rest}"),
+                None => glob,
+            }
+        }));
     }
     translated
 }
 
 /// cspell matches `files` from the root, where `.gitignore` syntax matches a name at any depth.
 fn rooted(glob: String) -> String {
-    if glob.starts_with('/') || glob.starts_with("**") {
+    if glob.starts_with('/') || glob.starts_with("**/") || glob == "**" {
         glob
     } else {
         format!("/{glob}")
@@ -469,9 +480,6 @@ fn names_hidden_path(glob: &str) -> bool {
 /// choices, like `{draft}`, are part of the name.
 fn braces(glob: &str) -> Vec<String> {
     for (open, _) in glob.match_indices('{') {
-        if glob[..open].ends_with('\\') {
-            continue;
-        }
         if let Some((choices, close)) = choices(glob, open) {
             let (before, after) = (&glob[..open], &glob[close + 1..]);
             return choices
@@ -480,14 +488,7 @@ fn braces(glob: &str) -> Vec<String> {
                 .collect();
         }
     }
-    let mut literal = String::new();
-    for character in glob.chars() {
-        if matches!(character, '{' | '}') && !literal.ends_with('\\') {
-            literal.push('\\');
-        }
-        literal.push(character);
-    }
-    vec![literal]
+    vec![glob.replace('{', "\\{").replace('}', "\\}")]
 }
 
 /// The choices of the group that opens at `open`, and where it closes.
@@ -518,9 +519,10 @@ fn choices(glob: &str, open: usize) -> Option<(Vec<&str>, usize)> {
     None
 }
 
-/// Whether a glob uses syntax with no `.gitignore` equivalent: `!(*.test).ts` or `{1..3}`.
+/// Whether a glob uses syntax that this does not translate: `!(*.test).ts`, `(a|b).ts`, `{1..3}`
+/// or an escape.
 fn is_unsupported(glob: &str) -> bool {
-    let extended = ["!(", "@(", "+(", "*(", "?("];
+    let extended = ["!(", "@(", "+(", "*(", "?(", "|", "\\"];
     let range = glob.split('{').skip(1).any(|group| {
         group
             .split_once('}')
@@ -612,7 +614,7 @@ mod tests {
     #[test]
     fn translates_file_patterns() {
         let (config, notes) = import_text(
-            "files: ['*.md', 'src/{a,{b,c}}.ts', '**/!(*.test).ts', '.github/**/*.yml']\nignorePaths: ['*.txt', '+(a|b)/**']\n",
+            "files: ['*.md', 'src/{a,{b,c}}.ts', '.github/**/*.yml']\nignorePaths: ['*.txt', '+(a|b)/**']\n",
         );
         assert_eq!(
             config.files.include,
@@ -628,7 +630,6 @@ mod tests {
         assert_eq!(
             notes,
             [
-                "file pattern `**/!(*.test).ts` is not supported",
                 "file pattern `+(a|b)/**` is not supported",
                 "`/.github/**/*.yml` selects hidden files, which tilde checks only with `hidden = true` under `[files]`",
             ]
@@ -638,15 +639,19 @@ mod tests {
     #[test]
     fn file_patterns_select_the_files_that_cspell_would() {
         let (config, notes) = import_text(
-            "files: ['**/*.md', '!fixtures', 'src/note{book}.ts', 'src/{x{1,2}}.ts', 'src/file{1..3}.ts']\n",
+            "files: ['**/*.md', '**.txt', '!fixtures', '!./old', '!(a|b)', 'src/note{book}.ts', 'src/{x{1,2}}.ts']\n",
         );
-        assert_eq!(config.files.exclude, ["fixtures"]);
-        assert_eq!(notes, ["file pattern `src/file{1..3}.ts` is not supported"]);
+        assert_eq!(config.files.exclude, ["fixtures", "/old"]);
+        assert_eq!(notes, ["file pattern `!(a|b)` is not supported"]);
         let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
         for (path, checked) in [
             ("docs/a.md", true),
             ("fixtures/a.md", false),
             ("docs/fixtures/a.md", false),
+            ("old/a.md", false),
+            ("docs/old/a.md", true),
+            ("a.txt", true),
+            ("docs/a.txt", false),
             ("src/note{book}.ts", true),
             ("src/notebook.ts", false),
             ("src/{x1}.ts", true),
@@ -654,6 +659,25 @@ mod tests {
             ("src/x1.ts", false),
         ] {
             assert_eq!(rules.excludes(Path::new(path), false), !checked, "{path}");
+        }
+    }
+
+    #[test]
+    fn checks_every_file_when_part_of_the_selection_is_unsupported() {
+        for glob in [
+            "**/!(*.test).ts",
+            "src/(a|b).ts",
+            "src/file{1..3}.ts",
+            r"src/{a\,b,c}.ts",
+        ] {
+            let (config, notes) = import_text(&format!("files: ['*.md', '{glob}', '!fixtures']\n"));
+            assert!(config.files.include.is_empty(), "{glob}");
+            assert_eq!(config.files.exclude, ["fixtures"]);
+            assert_eq!(notes.len(), 2);
+            assert_eq!(notes[0], format!("file pattern `{glob}` is not supported"));
+            assert!(notes[1].starts_with("tilde checks every file"));
+            let (_, notes) = import_text(&format!("files: ['{glob}']\n"));
+            assert_eq!(notes.len(), 2);
         }
     }
 
