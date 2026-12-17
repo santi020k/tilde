@@ -34,6 +34,9 @@ Copyright (c) 2019 Daniel Schroeder
 Copyright (c) 2020 Shane Fontaine
 ```
 
+The languages that `tilde install` downloads, like Russian and Greek, are not part of tilde. Each
+keeps the license of its `@cspell/dict-*` package, which `tilde languages` shows.
+
 The US English dictionary derives from these word lists:
 
 ```text

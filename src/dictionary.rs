@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
+use crate::tokenize::Script;
 use crate::trie::Trie;
 
 pub enum Dictionary {
@@ -46,6 +47,8 @@ impl Dictionary {
                     // tilde: disable-next-line
                     // Turkish writes `IŞIK` for `ışık`, and no other language here has `ı`.
                     || (word.contains('I') && contains(&normalize(&word.replace('I', "ı"))))
+                    // Greek capitals leave out accents: `ΚΑΛΗΜΕΡΑ` is `καλημέρα`.
+                    || (is_greek_capitals(word) && contains_folded(set, lower))
             }
             Self::Words(words) => words.contains(lower),
             Self::Trie {
@@ -465,11 +468,16 @@ pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
     let mut sorted = fst::SetBuilder::memory();
     let mut last = Vec::new();
     let mut others = Batches::default();
+    let mut capitals = Vec::new();
     // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts covers
     // `lorsqu`, and spares the list every noun after every article.
     let is_separator = |c: char| c == '\'' || !is_word_character(c);
     let mut failure = None;
     trie.for_each_part(&is_separator, &mut |part, is_word| {
+        if is_word && is_greek_capitals(part) {
+            capitals.push(normalize(part));
+            return;
+        }
         let is_normal = part.chars().all(|character| {
             let mut lower = character.to_lowercase();
             lower.next() == Some(character) && lower.next().is_none()
@@ -488,7 +496,25 @@ pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
         return Err(error.into());
     }
     others.sets.push(fst::Set::new(sorted.into_inner()?)?);
-    others.finish()
+    let words = fst::Set::new(others.finish()?)?;
+    // Lowercased, `ΚΑΛΗΜΕΡΑ` would let `καλημερα` pass for `καλημέρα`. Lookups in capitals fold
+    // accents instead, so only capitals that nothing folds to, like acronyms, stay.
+    capitals.retain(|word| !contains_folded(&words, word));
+    if capitals.is_empty() {
+        return Ok(words.into_fst().into_inner());
+    }
+    Batches {
+        words: capitals,
+        sets: vec![words],
+    }
+    .finish()
+}
+
+/// Whether a word is Greek in capitals, which leave out the accents of lowercase.
+fn is_greek_capitals(word: &str) -> bool {
+    word.chars()
+        .any(|character| Script::of(character) == Some(Script::Greek))
+        && !word.chars().any(char::is_lowercase)
 }
 
 /// Sorts words into a set. Some lists expand to over a hundred million words, so full batches are
@@ -531,12 +557,32 @@ pub fn normalize(word: &str) -> String {
         return word.to_ascii_lowercase();
     }
     // The lowercase of `İ` would otherwise keep its dot as a separate mark.
-    let word = word.replace('’', "'").replace('İ', "i").to_lowercase();
+    let word = word
+        .replace(['’', 'ʼ'], "'")
+        .replace('İ', "i")
+        .to_lowercase();
     if is_nfc_quick(word.chars()) == IsNormalized::Yes {
         word
     } else {
-        word.nfc().collect()
+        without_stress(word.nfc())
     }
+}
+
+/// Drops the marks of stress over Cyrillic vowels, as in `за\u{301}мок`, which help a reader but
+/// are no part of the spelling. A mark that makes a letter of its own, like the one in `й`, is
+/// composed with its letter already.
+fn without_stress(characters: impl Iterator<Item = char>) -> String {
+    let mut previous = None;
+    characters
+        .filter(|&character| {
+            let is_stress = matches!(character, '\u{300}' | '\u{301}')
+                && previous.and_then(Script::of) == Some(Script::Cyrillic);
+            if !is_stress {
+                previous = Some(character);
+            }
+            !is_stress
+        })
+        .collect()
 }
 
 /// Lowercases a letter and drops its accent.
@@ -548,6 +594,8 @@ pub fn unaccented(character: char) -> char {
         'ı' => 'i',
         'ł' => 'l',
         'ø' => 'o',
+        // Cyrillic counts these as letters of their own, never written without their marks.
+        'й' | 'ї' | 'ў' | 'ѓ' | 'ќ' => lower,
         other => other.nfd().next().unwrap_or(other),
     }
 }
@@ -741,6 +789,37 @@ mod tests {
             .map(unaccented)
             .collect();
         assert_eq!(plain, "cszcdreutdnaelnszzaoouasteiuuegklngis");
+    }
+
+    #[test]
+    fn greek_capitals_leave_out_accents() {
+        let [strict, _] = language(&["καλημέρα", "ΚΑΛΗΜΕΡΑ", "ΗΠΑ", "πρωτεΐνη", "ΠΡΩΤΕΪΝΗ"]);
+        let contains = |word: &str| strict.contains(word, &normalize(word));
+        for word in ["ΚΑΛΗΜΕΡΑ", "Καλημέρα", "καλημέρα", "ΗΠΑ", "ΠΡΩΤΕΪΝΗ"]
+        {
+            assert!(contains(word), "{word}");
+        }
+        // The list files `ΚΑΛΗΜΕΡΑ`, which would otherwise let lowercase leave the accent out.
+        for word in ["καλημερα", "Καλημερα", "ΚΑΛΗΜΕΠΑ", "πρωτεινη"]
+        {
+            assert!(!contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn cyrillic_keeps_its_own_letters_and_drops_stress() {
+        let [strict, lenient] = language(&["ещё", "край", "замок"]);
+        assert_eq!(normalize("За\u{301}мок"), "замок");
+        assert_eq!(normalize("ПʼЯТЬ"), "п'ять");
+        // A grave accent over `е` makes the Bulgarian letter `ѐ`.
+        assert_eq!(normalize("е\u{300}"), "ѐ");
+        assert!(strict.contains("За\u{301}мок", &normalize("За\u{301}мок")));
+        assert!(!strict.contains("еще", "еще"));
+        assert!(lenient.contains("еще", "еще"));
+        // `й` is a letter of its own rather than `и` with an accent.
+        assert!(!lenient.contains("краи", "краи"));
+        let plain: String = "ёйїўѓќѐѝάέήίόύώϊΐΰ".chars().map(unaccented).collect();
+        assert_eq!(plain, "ейїўѓќеиαεηιουωιιυ");
     }
 
     // tilde: enable
