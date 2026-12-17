@@ -188,6 +188,22 @@ jobs:
           for directory in npm-packages/*/; do
             npm pack "$directory" --pack-destination packs
           done
+      # Runs `npm publish` with the npm that publishes the release, without publishing, so that the
+      # release pull request finds what would stop the release. npm refuses even a dry run of a
+      # version that it has, so those are skipped.
+      - name: Check that npm would publish each new package
+        run: |
+          for tarball in ./packs/*.tgz; do
+            name=$(tar -xzOf "$tarball" package/package.json | jq -r .name)
+            version=$(tar -xzOf "$tarball" package/package.json | jq -r .version)
+            if [ "$(npm view "$name@$version" version 2> /dev/null)" = "$version" ]; then
+              echo "$name@$version is already on npm."
+              continue
+            fi
+            tag=()
+            case "$version" in *-*) tag=(--tag next) ;; esac
+            npx --yes npm@12.1.0 publish "$tarball" --access public --dry-run "${tag[@]}"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm
