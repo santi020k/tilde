@@ -13,13 +13,39 @@ configuration, comments, commands, and JSON report are stable: see [Stability](#
 
 ## Install
 
-The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and
-puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another
-directory.
+With [Homebrew](https://brew.sh), on macOS or Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
+brew install santi020k/tap/tilde
 ```
+
+In a JavaScript project, add it to the development dependencies, so that everyone on the project
+and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
+
+```sh
+pnpm add -D @santi020k/tilde
+```
+
+npm installs only the binary for your platform, from an optional dependency, and runs no install
+script. There are binaries for macOS and Linux on arm64 and x64, and for Windows on x64.
+
+Anywhere else, the installer downloads the binary for macOS, Linux, or Windows, checks its SHA-256
+checksum, and puts it in `~/.local/bin`:
+
+```sh
+curl -fsSL https://tilde.santi020k.com/install.sh | sh
+```
+
+In PowerShell on Windows, it puts it in `%LOCALAPPDATA%\Programs\tilde` and adds that to your
+`PATH`:
+
+```powershell
+irm https://tilde.santi020k.com/install.ps1 | iex
+```
+
+Both install the latest release. To install a version, pass it to the script, like
+`sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set
+`TILDE_INSTALL_DIR` to use another directory.
 
 With Rust 1.85 or later:
 
@@ -240,10 +266,13 @@ Its output `version` is the version it installed. Elsewhere, install tilde and r
 commands:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
+curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
 tilde install    # does nothing when tilde.toml names only built-in languages
 tilde check
 ```
+
+When tilde is in the project's development dependencies, install those instead, then run
+`pnpm exec tilde install` and `pnpm exec tilde check`.
 
 ## Before a commit
 
@@ -286,7 +315,8 @@ takes the files to check from the cspell script in the `package.json` beside the
 
 When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its
 scripts, and any recommendation of its editor extension, which would underline the project's words
-without its configuration.
+without its configuration. In a JavaScript project, `@santi020k/tilde` takes the place of the
+package, and `tilde check` the place of its scripts.
 
 ## Quality
 
@@ -391,9 +421,38 @@ A pull request that changes what users get adds a change file with `pnpm changes
 [.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
 opens or updates a pull request named `chore: release tilde`, which raises the version from the
 pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
-request builds and tests tilde for every platform, then publishes the GitHub release with the
-version's changelog section as its notes.
+request builds and tests tilde for every platform, and installs it from its npm packages and its
+Homebrew formula. Then it publishes `@santi020k/tilde` and a package for each binary to npm, the
+GitHub release with the version's changelog section as its notes, and the formula to
+[santi020k/homebrew-tap](https://github.com/santi020k/homebrew-tap). npm comes first, so a run that
+stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm gets only the
+packages it does not have yet. A pull request that changes the installers, the npm packages, or the
+formula runs the same tests without publishing.
 
 `pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
-`Cargo.toml`, `Cargo.lock`, and the install commands in this README, `install.sh`, and on the site.
-`pnpm check:versions` checks that they agree, and CI runs it on every pull request.
+`Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
+site. `pnpm check:versions` checks that they agree, and CI runs it on every pull request.
+
+### Setting up npm and Homebrew
+
+npm publishes through trusted publishing, so no npm token is stored. It cannot create a package,
+so before the first release on npm each package gets a `0.0.0` placeholder by hand, and
+`release.yml` as its trusted publisher. Do it right before the release pull request merges, because
+npm drops a trusted publisher that has not published within 2 days:
+
+```sh
+for package in tilde tilde-darwin-arm64 tilde-darwin-x64 tilde-linux-arm64-gnu tilde-linux-x64-gnu tilde-win32-x64; do
+  directory=$(mktemp -d)
+  printf '{"name":"@santi020k/%s","version":"0.0.0","repository":{"type":"git","url":"git+https://github.com/santi020k/tilde.git"}}\n' "$package" > "$directory/package.json"
+  printf '# @santi020k/%s\n\nA placeholder. Install a later version of @santi020k/tilde.\n' "$package" > "$directory/README.md"
+  (cd "$directory" && npm publish --access public)
+  npx npm@12 trust github "@santi020k/$package" --repo santi020k/tilde --file release.yml --env npm --allow-publish
+done
+```
+
+After the release, deprecate each placeholder with
+`npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
+
+The formula is pushed with `HOMEBREW_TAP_TOKEN`, a token that can write the contents of
+santi020k/homebrew-tap, in the `homebrew-tap` environment, which Doppler can sync like the site's
+credentials. Let the `npm` and `homebrew-tap` environments deploy from `main` only.
