@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dictionary::{self, Dictionary};
 use crate::language::{self, Known, Language, Store};
+use crate::tokenize::Scripts;
 
 pub const FILE_NAMES: [&str; 2] = ["tilde.toml", ".tilde.toml"];
 
@@ -389,9 +390,15 @@ static NPM_SCRIPT_HOOKS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^\s*"(?:pre|post)[^"]+":"#).expect("valid npm hook pattern")
 });
 
+/// The dictionaries of some languages, and the scripts that they write.
+struct Languages {
+    dictionaries: Vec<usize>,
+    scripts: Scripts,
+}
+
 struct CompiledOverride {
     files: Gitignore,
-    languages: Option<Vec<usize>>,
+    languages: Option<Languages>,
     words: WordSet,
     flagged: FlagSet,
     ignore_patterns: Vec<Regex>,
@@ -411,7 +418,7 @@ pub struct Rules {
     exclude: Gitignore,
     dictionaries: Vec<Dictionary>,
     always: Vec<usize>,
-    languages: Vec<usize>,
+    languages: Languages,
     by_name: HashMap<String, usize>,
     overrides: Vec<CompiledOverride>,
     /// The files that decide how every other file is read: the configuration and its word lists.
@@ -424,6 +431,8 @@ pub struct Scope<'a> {
     pub words: Vec<&'a WordSet>,
     pub flagged: Vec<&'a FlagSet>,
     pub ignore_patterns: Vec<&'a Regex>,
+    /// Latin, and the other scripts of the file's languages.
+    pub scripts: Scripts,
 }
 
 impl Scope<'_> {
@@ -473,11 +482,17 @@ impl Rules {
                     .push(store.load(language, config.require_accents.required(language.id))?);
             }
         }
-        let resolve_languages = |names: &[String]| -> Result<Vec<usize>> {
-            names
-                .iter()
-                .map(|name| Ok(by_language[language::require(name)?.id()]))
-                .collect()
+        let resolve_languages = |names: &[String]| -> Result<Languages> {
+            let mut languages = Languages {
+                dictionaries: Vec::new(),
+                scripts: Scripts::LATIN,
+            };
+            for name in names {
+                let known = language::require(name)?;
+                languages.dictionaries.push(by_language[known.id()]);
+                languages.scripts = languages.scripts.with(known.script());
+            }
+            Ok(languages)
         };
         let languages = resolve_languages(&config.languages)?;
         let mut inputs = Vec::new();
@@ -600,12 +615,12 @@ impl Rules {
         {
             ignore_patterns.push(&NPM_SCRIPT_HOOKS);
         }
-        let extension = relative
-            .extension()
-            .and_then(|extension| extension.to_str())
+        let name = relative
+            .file_name()
+            .and_then(|name| name.to_str())
             .unwrap_or_default();
         indexes.extend(
-            dictionary::for_extension(extension)
+            dictionary::for_file(name)
                 .iter()
                 .map(|name| self.by_name[*name]),
         );
@@ -624,7 +639,7 @@ impl Rules {
                 indexes.extend(&entry.dictionaries);
             }
         }
-        indexes.extend(languages);
+        indexes.extend(&languages.dictionaries);
         let mut seen = HashSet::new();
         indexes.retain(|index| seen.insert(*index));
         Scope {
@@ -635,6 +650,7 @@ impl Rules {
             words,
             flagged,
             ignore_patterns,
+            scripts: languages.scripts,
         }
     }
 }

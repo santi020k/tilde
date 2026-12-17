@@ -1,0 +1,81 @@
+# Installs tilde and the languages that tilde.toml names, then checks the project.
+name: tilde spell checker
+description: Spell check source code and documentation, with annotations on the changed lines.
+author: santi020k
+branding:
+  icon: type
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      The tilde release to install, like 1.0.0, or latest. Empty installs the release of the ref
+      this action runs from.
+    default: ""
+  args:
+    description: >-
+      What to run after `tilde`. Empty installs tilde and its languages and checks nothing, for a
+      later step or a tool like Quality to run it.
+    default: check --format github
+  working-directory:
+    description: The directory to run tilde in, where it finds tilde.toml.
+    default: .
+  languages:
+    description: Install the languages that tilde.toml names, and keep them between runs.
+    default: "true"
+
+outputs:
+  version:
+    description: The version of tilde that was installed, like 1.0.0.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      name: Install tilde
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_VERSION: ${{ inputs.version }}
+        TILDE_INSTALL_DIR: ${{ runner.temp }}/tilde/bin
+      run: |
+        version=${INPUT_VERSION#v}
+        if [ -z "$version" ]; then
+          # The ref this action runs from names the release it was published with.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ACTION_PATH/Cargo.toml" | head -n 1)
+        fi
+        case "$version" in
+          latest) tag=latest ;;
+          [0-9]*) tag="v$version" ;;
+          *) echo "::error::version must be a release like 1.0.0, or latest"; exit 2 ;;
+        esac
+        sh "$ACTION_PATH/install.sh" santi020k/tilde "$tag"
+        echo "$TILDE_INSTALL_DIR" >> "$GITHUB_PATH"
+        installed=$("$TILDE_INSTALL_DIR/tilde" --version | tr -d '\r')
+        echo "version=${installed#tilde }" >> "$GITHUB_OUTPUT"
+        echo "TILDE_CACHE_DIR=$RUNNER_TEMP/tilde/cache" >> "$GITHUB_ENV"
+
+    # Each release names exact language packages, so the key needs its version and the languages.
+    - if: inputs.languages == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/tilde/cache
+        key: tilde-${{ runner.os }}-${{ steps.install.outputs.version }}-${{ hashFiles(format('{0}/tilde.toml', inputs.working-directory), format('{0}/.tilde.toml', inputs.working-directory)) }}
+        restore-keys: tilde-${{ runner.os }}-${{ steps.install.outputs.version }}-
+
+    - if: inputs.languages == 'true'
+      name: Install languages
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: tilde install
+
+    - if: inputs.args != ''
+      name: Run tilde
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARGS: ${{ inputs.args }}
+      run: |
+        # shellcheck disable=SC2086 # the arguments split on spaces, like `check --format github docs`
+        tilde $ARGS

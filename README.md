@@ -5,11 +5,18 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/@santi020k/tilde"><img src="https://img.shields.io/npm/v/@santi020k/tilde?label=npm&color=2442ff" alt="npm version"></a>
+  <a href="https://crates.io/crates/tilde-cli"><img src="https://img.shields.io/crates/v/tilde-cli?label=crates.io&color=2442ff" alt="crates.io version"></a>
+  <a href="https://github.com/santi020k/tilde/actions/workflows/ci.yml"><img src="https://github.com/santi020k/tilde/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2442ff" alt="License: MIT"></a>
+</p>
+
 A fast spell checker for source code and documentation. It reads identifiers the way they are
 written, knows the words of software, and checks thousands of files in under a second. Run it on
 its own, in CI, before a commit, or inside [Quality](https://quality.santi020k.com). It reads
-cspell configurations and comments, so a project can move from cspell with one command. It is an
-early release, so its configuration and output may still change before 1.0.
+cspell configurations and comments, so a project can move from cspell with one command. Its
+configuration, comments, commands, and JSON report are stable: see [Stability](#stability).
 
 ## Install
 
@@ -95,10 +102,42 @@ words = ["quiubo"]
 ignore-patterns = ['slug: \S+']      # also flag-words and use-dictionaries
 ```
 
-Built-in dictionaries: `en`, `en-gb`, `software`, `aws`, `cryptocurrencies`, `web`, `npm`, `rust`,
-`swift`, `kotlin`, `python`, and `shell`. `software`, `aws`, and `cryptocurrencies` always apply,
-and the others follow the file extension. In `package.json`, npm hooks like `prelint` are
-accepted.
+### Dictionaries
+
+English and the words of software always apply: `en`, or the languages that `languages` lists,
+and `software`, `aws`, and `cryptocurrencies`. A file also gets the dictionaries of its kind, by
+its extension in any case, or by its name, like `Makefile` or `Gemfile`:
+
+| Dictionary   | Files                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| `web`, `npm` | JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte |
+| `web`        | CSS, Sass, Less, SVG, XML                                              |
+| `rust`       | Rust, TOML                                                             |
+| `swift`      | Swift, Objective-C                                                     |
+| `kotlin`     | Kotlin, Java, Gradle, Groovy                                           |
+| `python`     | Python, Jupyter notebooks                                              |
+| `shell`      | Shell scripts, `.bashrc`, `.zshrc`, `.envrc`                           |
+| `go`         | Go, `go.mod`                                                           |
+| `cpp`        | C, C++, CUDA, Arduino, Objective-C, `CMakeLists.txt`                   |
+| `dotnet`     | C#, F#, Visual Basic, Razor, project files                             |
+| `php`        | PHP, with `web` and `npm`                                              |
+| `ruby`       | Ruby, ERB, `Gemfile`, `Rakefile`, `Podfile`, fastlane files            |
+| `sql`        | SQL                                                                    |
+| `lua`        | Lua                                                                    |
+| `dart`       | Dart, Flutter                                                          |
+| `powershell` | PowerShell                                                             |
+| `latex`      | LaTeX, BibTeX                                                          |
+| `terraform`  | Terraform, HCL                                                         |
+| `haskell`    | Haskell                                                                |
+| `scala`      | Scala, sbt                                                             |
+| `elixir`     | Elixir, HEEx                                                           |
+| `r`          | R, R Markdown                                                          |
+| `julia`      | Julia                                                                  |
+| `zig`        | Zig                                                                    |
+| `makefile`   | Makefiles                                                              |
+
+`use-dictionaries` applies any of them to every file, or in an override, to some. In
+`package.json`, npm hooks like `prelint` are accepted.
 
 ### Project words
 
@@ -134,39 +173,57 @@ tilde languages   # lists every language, its license, and whether it is install
 | --------- | --------------------- | ----------------- |
 | `en`      | English (US)          | Built in          |
 | `en-gb`   | English (UK)          | Built in          |
+| `bg`      | Bulgarian             | MIT               |
 | `ca`      | Catalan               | MIT               |
 | `cs`      | Czech                 | GPL-3.0-or-later  |
 | `da`      | Danish                | LGPL-3.0          |
 | `de`      | German (Germany)      | LGPL-3.0          |
 | `de-at`   | German (Austria)      | GPL-3.0-or-later  |
+| `el`      | Greek                 | GPL-3.0-or-later  |
+| `en-au`   | English (Australia)   | LGPL-3.0          |
+| `en-ca`   | English (Canada)      | LGPL-3.0          |
 | `eo`      | Esperanto             | GPL-3.0-or-later  |
 | `es`      | Spanish               | LGPL-3.0          |
 | `fi`      | Finnish               | LGPL-3.0          |
 | `fr`      | French                | MIT               |
+| `fr-90`   | French (1990 reform)  | MIT               |
 | `gl`      | Galician              | MIT               |
 | `hr`      | Croatian              | LGPL-3.0          |
 | `id`      | Indonesian            | LGPL-3.0-only     |
 | `it`      | Italian               | GPL-3.0-or-later  |
+| `lt`      | Lithuanian            | BSD-3-Clause      |
 | `lv`      | Latvian               | LGPL-3.0-or-later |
+| `mk`      | Macedonian            | LGPL-3.0          |
 | `nb`      | Norwegian Bokmål      | GPL-3.0-or-later  |
 | `nl`      | Dutch                 | MIT               |
+| `nn`      | Norwegian Nynorsk     | GPL-3.0-or-later  |
 | `pl`      | Polish                | LGPL-3.0-or-later |
 | `pt`      | Portuguese (Portugal) | LGPL-3.0          |
 | `pt-br`   | Portuguese (Brazil)   | GPL-3.0-or-later  |
 | `ro`      | Romanian              | GPL-3.0           |
+| `ru`      | Russian               | GPL-3.0-or-later  |
 | `sk`      | Slovak                | MPL-2.0           |
 | `sl`      | Slovenian             | LGPL-3.0-or-later |
+| `sr-cyrl` | Serbian (Cyrillic)    | GPL-3.0-only      |
 | `sr-latn` | Serbian (Latin)       | GPL-3.0-only      |
 | `sv`      | Swedish               | GPL-3.0-or-later  |
 | `tr`      | Turkish               | MIT               |
+| `uk`      | Ukrainian             | GPL-3.0           |
 
 Each tilde release names one exact cspell package for each language. `tilde install` downloads it
 from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all
 your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never
 downloads: when a language is missing, it exits with 2. When an update of tilde moves a language to
 a newer package, `tilde check` says so, and `tilde install` gets it.
+
 A language that marks the parts of its compound words, like German, Dutch, and the Nordic
 languages, also accepts the words they join, like `Spracheinstellungen`.
+
+Words in Cyrillic or Greek are checked only in files whose languages include one written in that
+script, like `ru`, `uk`, `bg`, `mk`, `sr-cyrl`, or `el`. Elsewhere tilde skips them, as it skips any
+script that none of its languages uses. Stress marks over Cyrillic vowels are ignored, and Greek
+words in capitals may leave out their accents, as Greek spelling does. `fr-90` is French in the
+spelling of the 1990 reform.
 
 A mistake in one language is often a word in another, so name a language only where it is used.
 `languages` in an override replaces the main list in its files:
@@ -195,21 +252,33 @@ In a file, `tilde: ignore <words>`, `tilde: disable-line`, `tilde: disable-next-
 
 ## In CI
 
-In GitHub Actions, without Quality:
+In GitHub Actions, the tilde action installs a release, checks its SHA-256 checksum, installs the
+languages that `tilde.toml` names, keeps them in the Actions cache, and annotates the lines it
+finds words on:
 
 ```yaml
-- name: Install tilde
-  run: |
-    curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
-    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-- run: tilde install
-- run: tilde check --format github
+- uses: actions/checkout@v7
+- uses: santi020k/tilde@v0.6.0
+```
+
+| Input               | Default                 | What it does                                            |
+| ------------------- | ----------------------- | ------------------------------------------------------- |
+| `version`           | the release of the ref  | The release to install, like `1.0.0`, or `latest`       |
+| `args`              | `check --format github` | What to run after `tilde`; empty only installs          |
+| `working-directory` | `.`                     | Where to run tilde                                      |
+| `languages`         | `true`                  | Install and cache the languages that `tilde.toml` names |
+
+Its output `version` is the version it installed. `santi020k/tilde@v1` follows the latest 1.x
+release instead of one version. Elsewhere, install tilde and run the same commands:
+
+```sh
+curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
+tilde install    # does nothing when tilde.toml names only built-in languages
+tilde check
 ```
 
 When tilde is in the project's development dependencies, install those instead, then run
-`pnpm exec tilde install` and `pnpm exec tilde check --format github`.
-
-`tilde install` does nothing when `tilde.toml` names only built-in languages.
+`pnpm exec tilde install` and `pnpm exec tilde check`.
 
 ## Before a commit
 
@@ -224,6 +293,17 @@ Files named on the command line follow `tilde.toml` too, so a hook can pass ever
 }
 ```
 
+With [pre-commit](https://pre-commit.com), the `tilde` hook builds tilde with Cargo the first time,
+and `tilde-system` runs the one already installed:
+
+```yaml
+repos:
+  - repo: https://github.com/santi020k/tilde
+    rev: v0.6.0
+    hooks:
+      - id: tilde
+```
+
 ## Moving from cspell
 
 ```sh
@@ -233,10 +313,11 @@ tilde check
 ```
 
 The import carries over the languages and the accent policy that cspell applied, `words`,
-`ignoreWords`, `flagWords`, `dictionaryDefinitions`, `ignorePaths`, `ignoreRegExpList`,
-`overrides`, `files`, `minWordLength`, and `enableGlobDot`. Without `files`, it takes the files to
-check from the cspell script in the `package.json` beside the configuration. `cspell:` comments
-keep working, so no file needs to change.
+`ignoreWords`, `flagWords`, `dictionaries`, `dictionaryDefinitions`, `ignorePaths`,
+`ignoreRegExpList`, `overrides`, `files`, `minWordLength`, and `enableGlobDot`. A cspell dictionary
+like `golang` or `typescript` becomes the built-in one that has its words. Without `files`, it
+takes the files to check from the cspell script in the `package.json` beside the configuration.
+`cspell:` comments keep working, so no file needs to change.
 
 When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its
 scripts, and any recommendation of its editor extension, which would underline the project's words
@@ -259,8 +340,16 @@ tasks:
 
 The task declares no `inputs`, so Quality runs it every time instead of reusing a cached pass. A
 whole project takes tilde well under a second, and an update of tilde then never meets a result
-from the version before. When `tilde.toml` names a language that is not built in, run
-`tilde install` before Quality in CI.
+from the version before.
+
+In GitHub Actions, the tilde action with empty `args` installs tilde and its languages before
+Quality runs:
+
+```yaml
+- uses: santi020k/tilde@v0.6.0
+  with:
+    args: ""
+```
 
 ## From another tool
 
@@ -306,78 +395,30 @@ version, like `tilde 0.6.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 
-## Dictionaries
+## Stability
 
-`dictionaries/build.sh` rebuilds the embedded dictionaries from installed cspell packages. Add
-words that the upstream lists lack to `dictionaries/extra.txt`. See
-[THIRD_PARTY.md](THIRD_PARTY.md) for licenses.
+tilde follows [semantic versioning](https://semver.org). Within a major version:
 
-Before a release, `scripts/parity.sh <projects>` runs tilde beside cspell on projects that use
-cspell, without changing them, and exits with 1 when tilde finds words in a project that cspell
-passes.
+- A `tilde.toml` that one release reads, every later release reads the same way. New keys may
+  appear.
+- `tilde:` and `cspell:` comments keep working.
+- Commands and their options keep their names and meanings, and `check` keeps its exit codes.
+- The JSON report keeps `version` 1 and every field above. New fields may appear.
+- A project that passes keeps passing, unless it has a misspelling that a release learns to find.
+  Dictionaries and languages update in minor releases, and the changelog says when one drops
+  words. A new rule that reports words in projects that pass comes behind a setting.
 
-## Releasing
+The wording of the `human` and `github` formats, suggestions, and notes from `tilde import` may
+change in any release.
 
-A pull request that changes what users get adds a change file with `pnpm changeset`, as
-[.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
-opens or updates a pull request named `chore: release tilde`, which raises the version from the
-pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
-request builds and tests tilde for every platform, and installs it from its npm packages. Then it
-publishes `@santi020k/tilde` and a package for each binary to npm, `tilde-cli` to crates.io, and
-the GitHub release with the version's changelog section as its notes. npm and crates.io come first,
-so a run that stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm and
-crates.io get only what they do not have yet. A pull request that changes the installers or the npm
-packages runs the same tests without publishing, and CI builds the crate from its packaged files on
-every pull request.
+## Contributing
 
-`pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
-`Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
-site. `pnpm check:versions` checks that they agree, and CI runs it on every pull request.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test tilde, rebuild its dictionaries,
+compare it with cspell, and release it. Report a vulnerability privately, as
+[SECURITY.md](SECURITY.md) describes.
 
-### Setting up npm
+## License
 
-npm publishes through trusted publishing, so no npm token is stored. It cannot create a package,
-so before the first release on npm each package gets a `0.0.0` placeholder by hand, and
-`release.yml` as its trusted publisher, in the `npm` environment, which deploys from `main` only.
-Do it right before the release pull request merges, because npm drops a trusted publisher that has
-not published within 2 days:
-
-```sh
-for package in tilde tilde-darwin-arm64 tilde-darwin-x64 tilde-linux-arm64-gnu tilde-linux-x64-gnu tilde-win32-x64; do
-  directory=$(mktemp -d)
-  printf '{"name":"@santi020k/%s","version":"0.0.0","repository":{"type":"git","url":"git+https://github.com/santi020k/tilde.git"}}\n' "$package" > "$directory/package.json"
-  printf '# @santi020k/%s\n\nA placeholder. Install a later version of @santi020k/tilde.\n' "$package" > "$directory/README.md"
-  (cd "$directory" && npm publish --access public)
-  npx npm@12 trust github "@santi020k/$package" --repo santi020k/tilde --file release.yml --env npm --allow-publish
-done
-```
-
-After the release, deprecate each placeholder with
-`npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
-
-### Setting up crates.io
-
-crates.io publishes through trusted publishing too, so no crates.io token is stored. It cannot
-create a crate either, so before the first release on crates.io, `tilde-cli` gets a `0.0.0`
-placeholder by hand, with a token from `cargo login`:
-
-```sh
-directory=$(mktemp -d)
-mkdir "$directory/src"
-touch "$directory/src/lib.rs"
-cat > "$directory/Cargo.toml" <<'TOML'
-[package]
-name = "tilde-cli"
-version = "0.0.0"
-edition = "2024"
-description = "A placeholder. Install a later version of tilde-cli."
-license = "MIT"
-repository = "https://github.com/santi020k/tilde"
-TOML
-(cd "$directory" && cargo publish)
-```
-
-Then, in the crate's settings on crates.io, add a trusted publisher for GitHub with the repository
-`santi020k/tilde`, the workflow `release.yml`, and the environment `crates-io`. Add that
-environment to the repository, deploying from `main` only, like `npm`. After the release, yank the
-placeholder with `cargo yank --version 0.0.0 tilde-cli`.
+tilde is [MIT](LICENSE). Its built-in dictionaries come from cspell's MIT word lists, as
+[THIRD_PARTY.md](THIRD_PARTY.md) records. The languages that `tilde install` downloads keep their own
+licenses, which [Languages](#languages) lists.

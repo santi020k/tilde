@@ -13,4 +13,4 @@ entries in [CHANGELOG.md](../CHANGELOG.md). CI asks for a change file when a pul
 change needs no release, add an empty one with `pnpm changeset --empty`.
 
 After the pull request merges, a pull request named `chore: release tilde` collects the change
-files into the next version. See [Releasing](../README.md#releasing).
+files into the next version. See [Releasing](../CONTRIBUTING.md#releasing).

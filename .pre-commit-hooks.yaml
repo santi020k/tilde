@@ -1,0 +1,14 @@
+# Hooks for https://pre-commit.com. `tilde` builds tilde with Cargo the first time it runs, and
+# `tilde-system` runs the tilde that is already installed.
+- id: tilde
+  name: tilde
+  description: Spell check source code and documentation.
+  entry: tilde check
+  language: rust
+  types: [text]
+- id: tilde-system
+  name: tilde
+  description: Spell check source code and documentation with the installed tilde.
+  entry: tilde check
+  language: system
+  types: [text]

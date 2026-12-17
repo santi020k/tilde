@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
+use crate::tokenize::Script;
 use crate::trie::Trie;
 
 pub enum Dictionary {
@@ -46,6 +47,8 @@ impl Dictionary {
                     // tilde: disable-next-line
                     // Turkish writes `IŞIK` for `ışık`, and no other language here has `ı`.
                     || (word.contains('I') && contains(&normalize(&word.replace('I', "ı"))))
+                    // Greek capitals leave out accents: `ΚΑΛΗΜΕΡΑ` is `καλημέρα`.
+                    || (is_greek_capitals(word) && contains_folded(set, lower))
             }
             Self::Words(words) => words.contains(lower),
             Self::Trie {
@@ -126,10 +129,67 @@ built_in!(
     "kotlin",
     "python",
     "shell",
+    "go",
+    "cpp",
+    "dotnet",
+    "php",
+    "ruby",
+    "sql",
+    "lua",
+    "dart",
+    "powershell",
+    "latex",
+    "terraform",
+    "haskell",
+    "scala",
+    "elixir",
+    "r",
+    "julia",
+    "zig",
+    "makefile",
 );
 
 /// The dictionaries that apply to every file, whatever its language. cspell turns on the same.
 pub const ALWAYS: &[&str] = &["software", "aws", "cryptocurrencies"];
+
+/// The built-in dictionary that has the words of a cspell dictionary, by its cspell name.
+pub fn from_cspell(name: &str) -> Option<&'static str> {
+    let built_in = match name {
+        "softwareTerms"
+        | "software-terms"
+        | "software-tools"
+        | "coding-compound-terms"
+        | "computing-acronyms"
+        | "networking-terms"
+        | "web-services"
+        | "companies"
+        | "filetypes"
+        | "public-licenses"
+        | "fullstack"
+        | "git"
+        | "docker"
+        | "k8s"
+        | "markdown" => "software",
+        "typescript"
+        | "node"
+        | "html"
+        | "css"
+        | "fonts"
+        | "html-symbol-entities"
+        | "svelte"
+        | "vue" => "web",
+        "golang" => "go",
+        "c" | "cpp-refined" | "cpp-legacy" | "cpp-compound-words" | "cuda" => "cpp",
+        "csharp" | "fsharp" => "dotnet",
+        "java" => "kotlin",
+        "bash" | "shellscript" => "shell",
+        "data-science" | "data-science-models" | "data-science-tools" => "python",
+        "rust-crates" => "rust",
+        "flutter" => "dart",
+        _ => return BUILT_IN.iter().copied().find(|known| *known == name),
+    };
+    Some(built_in)
+}
 
 /// Words that may be written together, like `page` and `error` in `pageerror`.
 static COMPOUNDS: LazyLock<fst::Set<&'static [u8]>> = LazyLock::new(|| {
@@ -158,19 +218,71 @@ pub fn built_in(name: &str) -> Result<Dictionary> {
     Ok(Dictionary::Compiled(fst::Set::new(Cow::Borrowed(bytes))?))
 }
 
-/// The built-in dictionaries a file needs beyond its languages and `software`.
-pub fn for_extension(extension: &str) -> &'static [&'static str] {
+/// The built-in dictionaries a file needs beyond its languages and the ones in `ALWAYS`, by its
+/// name, like `Makefile`, or else by its extension, in any case.
+pub fn for_file(name: &str) -> &'static [&'static str] {
+    let name = name.to_ascii_lowercase();
+    if let Some(found) = for_name(&name) {
+        return found;
+    }
+    // A name that only starts with a dot, like `.bashrc`, has no extension.
+    let extension = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => extension,
+        _ => "",
+    };
+    for_extension(extension)
+}
+
+/// Files whose names, not their extensions, say what they hold.
+fn for_name(name: &str) -> Option<&'static [&'static str]> {
+    let found: &'static [&'static str] = match name {
+        "makefile" | "gnumakefile" => &["makefile"],
+        "gemfile" | "rakefile" | "podfile" | "fastfile" | "appfile" | "matchfile" | "brewfile"
+        | "vagrantfile" | "guardfile" | "dangerfile" => &["ruby"],
+        "go.mod" | "go.work" => &["go"],
+        "cmakelists.txt" => &["cpp"],
+        ".bashrc" | ".bash_profile" | ".bash_aliases" | ".zshrc" | ".zprofile" | ".zshenv"
+        | ".profile" | ".envrc" | "pkgbuild" => &["shell"],
+        _ => return None,
+    };
+    Some(found)
+}
+
+fn for_extension(extension: &str) -> &'static [&'static str] {
     match extension {
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "json" | "jsonc"
-        | "json5" | "md" | "mdx" | "astro" | "vue" | "svelte" | "html" | "yml" | "yaml" => {
-            &["web", "npm"]
-        }
-        "css" | "scss" | "less" | "svg" | "xml" => &["web"],
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "ets" | "json" | "jsonc"
+        | "json5" | "md" | "mdx" | "markdown" | "astro" | "vue" | "svelte" | "html" | "htm"
+        | "xhtml" | "yml" | "yaml" | "graphql" | "gql" | "hbs" | "handlebars" | "pug" | "jade"
+        | "ejs" | "njk" | "liquid" => &["web", "npm"],
+        "css" | "scss" | "sass" | "less" | "styl" | "svg" | "xml" => &["web"],
+        "php" | "phtml" => &["php", "web", "npm"],
         "rs" | "toml" => &["rust"],
-        "swift" | "m" | "mm" | "h" => &["swift"],
-        "kt" | "kts" | "java" | "gradle" => &["kotlin"],
-        "py" | "pyi" => &["python"],
-        "sh" | "bash" | "zsh" | "fish" => &["shell"],
+        "swift" => &["swift"],
+        // Objective-C, and the headers that C, C++, and Objective-C share.
+        "m" | "mm" | "h" => &["swift", "cpp"],
+        "c" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "inl"
+        | "tpp" | "cu" | "cuh" | "ino" => &["cpp"],
+        "kt" | "kts" | "java" | "gradle" | "groovy" => &["kotlin"],
+        "py" | "pyi" | "pyw" | "ipynb" => &["python"],
+        "sh" | "bash" | "zsh" | "fish" | "ksh" => &["shell"],
+        "go" => &["go"],
+        "cs" | "csx" | "fs" | "fsi" | "fsx" | "vb" | "razor" | "cshtml" | "csproj" | "fsproj"
+        | "vbproj" | "sln" => &["dotnet"],
+        "rb" | "rake" | "gemspec" | "ru" => &["ruby"],
+        "erb" => &["ruby", "web"],
+        "sql" | "psql" | "pgsql" | "plsql" => &["sql"],
+        "lua" | "luau" => &["lua"],
+        "dart" => &["dart"],
+        "ps1" | "psm1" | "psd1" => &["powershell"],
+        "tex" | "latex" | "ltx" | "sty" | "cls" | "bib" | "dtx" | "ins" => &["latex"],
+        "tf" | "tfvars" | "hcl" => &["terraform"],
+        "hs" | "lhs" | "cabal" => &["haskell"],
+        "scala" | "sc" | "sbt" => &["scala"],
+        "ex" | "exs" | "heex" | "eex" | "leex" => &["elixir"],
+        "r" | "rmd" => &["r"],
+        "jl" => &["julia"],
+        "zig" | "zon" => &["zig"],
+        "mk" | "mak" | "make" => &["makefile"],
         _ => &[],
     }
 }
@@ -356,11 +468,16 @@ pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
     let mut sorted = fst::SetBuilder::memory();
     let mut last = Vec::new();
     let mut others = Batches::default();
+    let mut capitals = Vec::new();
     // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts covers
     // `lorsqu`, and spares the list every noun after every article.
     let is_separator = |c: char| c == '\'' || !is_word_character(c);
     let mut failure = None;
     trie.for_each_part(&is_separator, &mut |part, is_word| {
+        if is_word && is_greek_capitals(part) {
+            capitals.push(normalize(part));
+            return;
+        }
         let is_normal = part.chars().all(|character| {
             let mut lower = character.to_lowercase();
             lower.next() == Some(character) && lower.next().is_none()
@@ -379,7 +496,25 @@ pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
         return Err(error.into());
     }
     others.sets.push(fst::Set::new(sorted.into_inner()?)?);
-    others.finish()
+    let words = fst::Set::new(others.finish()?)?;
+    // Lowercased, `ΚΑΛΗΜΕΡΑ` would let `καλημερα` pass for `καλημέρα`. Lookups in capitals fold
+    // accents instead, so only capitals that nothing folds to, like acronyms, stay.
+    capitals.retain(|word| !contains_folded(&words, word));
+    if capitals.is_empty() {
+        return Ok(words.into_fst().into_inner());
+    }
+    Batches {
+        words: capitals,
+        sets: vec![words],
+    }
+    .finish()
+}
+
+/// Whether a word is Greek in capitals, which leave out the accents of lowercase.
+fn is_greek_capitals(word: &str) -> bool {
+    word.chars()
+        .any(|character| Script::of(character) == Some(Script::Greek))
+        && !word.chars().any(char::is_lowercase)
 }
 
 /// Sorts words into a set. Some lists expand to over a hundred million words, so full batches are
@@ -422,12 +557,32 @@ pub fn normalize(word: &str) -> String {
         return word.to_ascii_lowercase();
     }
     // The lowercase of `İ` would otherwise keep its dot as a separate mark.
-    let word = word.replace('’', "'").replace('İ', "i").to_lowercase();
+    let word = word
+        .replace(['’', 'ʼ'], "'")
+        .replace('İ', "i")
+        .to_lowercase();
     if is_nfc_quick(word.chars()) == IsNormalized::Yes {
         word
     } else {
-        word.nfc().collect()
+        without_stress(word.nfc())
     }
+}
+
+/// Drops the marks of stress over Cyrillic vowels, as in `за\u{301}мок`, which help a reader but
+/// are no part of the spelling. A mark that makes a letter of its own, like the one in `й`, is
+/// composed with its letter already.
+fn without_stress(characters: impl Iterator<Item = char>) -> String {
+    let mut previous = None;
+    characters
+        .filter(|&character| {
+            let is_stress = matches!(character, '\u{300}' | '\u{301}')
+                && previous.and_then(Script::of) == Some(Script::Cyrillic);
+            if !is_stress {
+                previous = Some(character);
+            }
+            !is_stress
+        })
+        .collect()
 }
 
 /// Lowercases a letter and drops its accent.
@@ -439,6 +594,8 @@ pub fn unaccented(character: char) -> char {
         'ı' => 'i',
         'ł' => 'l',
         'ø' => 'o',
+        // Cyrillic counts these as letters of their own, never written without their marks.
+        'й' | 'ї' | 'ў' | 'ѓ' | 'ќ' => lower,
         other => other.nfd().next().unwrap_or(other),
     }
 }
@@ -511,6 +668,39 @@ mod tests {
         let path = temp.path().join("words");
         std::fs::write(&path, text).unwrap();
         Dictionary::load(&path, require_accents).unwrap()
+    }
+
+    #[test]
+    fn a_file_gets_the_dictionaries_of_its_name_or_extension() {
+        assert_eq!(for_file("main.go"), ["go"]);
+        assert_eq!(for_file("analysis.R"), ["r"]);
+        assert_eq!(for_file("query.SQL"), ["sql"]);
+        assert_eq!(for_file("Makefile"), ["makefile"]);
+        assert_eq!(for_file("Gemfile"), ["ruby"]);
+        assert_eq!(for_file("go.mod"), ["go"]);
+        assert_eq!(for_file(".zshrc"), ["shell"]);
+        assert_eq!(for_file("view.h"), ["swift", "cpp"]);
+        assert_eq!(for_file("index.php"), ["php", "web", "npm"]);
+        assert_eq!(for_file("page.ets"), ["web", "npm"]);
+        assert!(for_file(".gitignore").is_empty());
+        assert!(for_file("notes.txt").is_empty());
+        // Every name it gives is built in.
+        for name in [
+            "a.ts", "a.cs", "a.dart", "a.tex", "a.tf", "a.ex", "a.jl", "a.zig", "a.mk",
+        ] {
+            assert!(for_file(name).iter().all(|found| BUILT_IN.contains(found)));
+        }
+    }
+
+    #[test]
+    fn cspell_dictionaries_become_the_built_in_ones_with_their_words() {
+        assert_eq!(from_cspell("golang"), Some("go"));
+        assert_eq!(from_cspell("typescript"), Some("web"));
+        assert_eq!(from_cspell("csharp"), Some("dotnet"));
+        assert_eq!(from_cspell("java"), Some("kotlin"));
+        assert_eq!(from_cspell("softwareTerms"), Some("software"));
+        assert_eq!(from_cspell("python"), Some("python"));
+        assert_eq!(from_cspell("en-common-misspellings"), None);
     }
 
     #[test]
@@ -599,6 +789,37 @@ mod tests {
             .map(unaccented)
             .collect();
         assert_eq!(plain, "cszcdreutdnaelnszzaoouasteiuuegklngis");
+    }
+
+    #[test]
+    fn greek_capitals_leave_out_accents() {
+        let [strict, _] = language(&["καλημέρα", "ΚΑΛΗΜΕΡΑ", "ΗΠΑ", "πρωτεΐνη", "ΠΡΩΤΕΪΝΗ"]);
+        let contains = |word: &str| strict.contains(word, &normalize(word));
+        for word in ["ΚΑΛΗΜΕΡΑ", "Καλημέρα", "καλημέρα", "ΗΠΑ", "ΠΡΩΤΕΪΝΗ"]
+        {
+            assert!(contains(word), "{word}");
+        }
+        // The list files `ΚΑΛΗΜΕΡΑ`, which would otherwise let lowercase leave the accent out.
+        for word in ["καλημερα", "Καλημερα", "ΚΑΛΗΜΕΠΑ", "πρωτεινη"]
+        {
+            assert!(!contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn cyrillic_keeps_its_own_letters_and_drops_stress() {
+        let [strict, lenient] = language(&["ещё", "край", "замок"]);
+        assert_eq!(normalize("За\u{301}мок"), "замок");
+        assert_eq!(normalize("ПʼЯТЬ"), "п'ять");
+        // A grave accent over `е` makes the Bulgarian letter `ѐ`.
+        assert_eq!(normalize("е\u{300}"), "ѐ");
+        assert!(strict.contains("За\u{301}мок", &normalize("За\u{301}мок")));
+        assert!(!strict.contains("еще", "еще"));
+        assert!(lenient.contains("еще", "еще"));
+        // `й` is a letter of its own rather than `и` with an accent.
+        assert!(!lenient.contains("краи", "краи"));
+        let plain: String = "ёйїўѓќѐѝάέήίόύώϊΐΰ".chars().map(unaccented).collect();
+        assert_eq!(plain, "ейїўѓќеиαεηιουωιιυ");
     }
 
     // tilde: enable

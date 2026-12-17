@@ -19,19 +19,59 @@ fn is_letter(character: char) -> bool {
             && !matches!(character, 'ª' | 'º' | 'µ'))
 }
 
-fn is_latin(character: char) -> bool {
-    matches!(character, '\0'..='\u{24f}' | '\u{1e00}'..='\u{1eff}' | '’') || is_mark(character)
+/// A writing system that a language may use.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Script {
+    Latin,
+    Cyrillic,
+    Greek,
 }
 
-/// Finds runs of letters, keeping apostrophes and Catalan middle dots inside a word. A run in another script is skipped,
-/// because no dictionary here covers it.
-pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
+impl Script {
+    /// The script of a letter or of the punctuation inside a word, if tilde knows it.
+    pub fn of(character: char) -> Option<Self> {
+        match character {
+            '\0'..='\u{24f}' | '\u{1e00}'..='\u{1eff}' | '’' => Some(Self::Latin),
+            // Ukrainian writes its apostrophe as a letter, as in `пʼять`.
+            '\u{400}'..='\u{52f}' | 'ʼ' => Some(Self::Cyrillic),
+            // The second range holds ancient Greek, with its breathings and accents.
+            '\u{370}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}' => Some(Self::Greek),
+            _ => None,
+        }
+    }
+
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// The scripts whose words a file checks. Latin is always one of them; another script needs a
+/// language written in it, so that a project in English does not fail on a quote in Russian.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Scripts(u8);
+
+impl Scripts {
+    pub const LATIN: Self = Self(Script::Latin.bit());
+
+    pub const fn with(self, script: Script) -> Self {
+        Self(self.0 | script.bit())
+    }
+
+    /// Whether a character may stand in a checked word. An accent takes the script of its letter.
+    fn admit(self, character: char) -> bool {
+        is_mark(character) || Script::of(character).is_some_and(|script| self.0 & script.bit() != 0)
+    }
+}
+
+/// Finds runs of letters, keeping apostrophes and Catalan middle dots inside a word. A run with a
+/// letter outside `scripts` is skipped, because no dictionary of the file covers it.
+pub fn words(text: &str, scripts: Scripts) -> impl Iterator<Item = Word<'_>> {
     let mut position = 0;
     std::iter::from_fn(move || {
         loop {
             let start = position + text[position..].find(is_letter)?;
             let mut end = start;
-            let mut latin = true;
+            let mut admitted = true;
             let mut previous = None;
             let mut characters = text[start..].char_indices().peekable();
             while let Some((index, character)) = characters.next() {
@@ -47,11 +87,11 @@ pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
                 if !is_letter(character) && !joins {
                     break;
                 }
-                latin &= is_latin(character);
+                admitted &= scripts.admit(character);
                 end = start + index + character.len_utf8();
             }
             position = end;
-            if latin {
+            if admitted {
                 return Some(Word {
                     offset: start,
                     text: &text[start..end],
@@ -153,7 +193,7 @@ mod tests {
 
     #[test]
     fn finds_words_with_offsets() {
-        let found: Vec<_> = words("let año_2 = don't;")
+        let found: Vec<_> = words("let año_2 = don't;", Scripts::LATIN)
             .map(|word| (word.offset, word.text))
             .collect();
         assert_eq!(found, [(0, "let"), (4, "año"), (13, "don't")]);
@@ -161,7 +201,7 @@ mod tests {
 
     #[test]
     fn leaves_quotes_outside_words_and_skips_other_scripts() {
-        let found: Vec<_> = words("'quoted' العربية 日本 end'")
+        let found: Vec<_> = words("'quoted' العربية 日本 end'", Scripts::LATIN)
             .map(|word| word.text)
             .collect();
         assert_eq!(found, ["quoted", "end"]);
@@ -169,10 +209,30 @@ mod tests {
 
     #[test]
     fn keeps_the_catalan_middle_dot_between_two_ls() {
-        let found: Vec<_> = words("col·lecció un·dos a·l")
+        let found: Vec<_> = words("col·lecció un·dos a·l", Scripts::LATIN)
             .map(|word| word.text)
             .collect();
         assert_eq!(found, ["col·lecció", "un", "dos", "a", "l"]);
+    }
+
+    #[test]
+    fn checks_another_script_only_where_a_language_needs_it() {
+        let text = "Мой пʼять за\u{301}мок, Καλημέρα ΟΔΟΣ, Москвa and 日本 code";
+        let found = |scripts| {
+            words(text, scripts)
+                .map(|word| word.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found(Scripts::LATIN), ["and", "code"]);
+        // A Latin letter among Cyrillic ones is a typo, so the word stays whole.
+        assert_eq!(
+            found(Scripts::LATIN.with(Script::Cyrillic)),
+            ["Мой", "пʼять", "за\u{301}мок", "Москвa", "and", "code"]
+        );
+        assert_eq!(
+            found(Scripts::LATIN.with(Script::Greek)),
+            ["Καλημέρα", "ΟΔΟΣ", "and", "code"]
+        );
     }
 
     #[test]
@@ -182,6 +242,8 @@ mod tests {
         assert_eq!(parts("plain"), ["plain"]);
         assert_eq!(parts("HTML"), ["HTML"]);
         assert_eq!(parts("añoÚltimo"), ["año", "Último"]);
+        assert_eq!(parts("получитьИмяURL"), ["получить", "Имя", "URL"]);
+        assert_eq!(parts("αρχείοΡυθμίσεων"), ["αρχείο", "Ρυθμίσεων"]);
         assert!(parts("").is_empty());
     }
 

@@ -190,21 +190,28 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         }
     }
 
-    // cspell's `caseSensitive` covers accents too. Some packages turn it on when the
-    // configuration names their language.
     // cspell's `caseSensitive` covers accents too. These packages turn it on where a
     // configuration names their language, and only for that language's words there.
-    let named_strict: Vec<&str> = std::iter::once(&source.language)
-        .chain(
-            source
-                .overrides
-                .iter()
-                .filter_map(|entry| entry.language.as_ref()),
-        )
-        .flat_map(|names| locales(names))
-        .filter_map(|name| language::find(&name))
-        .map(Known::id)
-        .filter(|id| needs_accents(id))
+    let strict_in = |names: &str| -> Vec<&'static str> {
+        locales(names)
+            .filter_map(|name| language::find(&name))
+            .map(Known::id)
+            .filter(|id| needs_accents(id))
+            .collect()
+    };
+    let strict_on_top = strict_in(&source.language);
+    let strict_in_overrides: Vec<(&'static str, String)> = source
+        .overrides
+        .iter()
+        .filter_map(|entry| {
+            let files = entry.filename.as_slice().join("`, `");
+            Some((entry.language.as_deref()?, files))
+        })
+        .flat_map(|(names, files)| {
+            strict_in(names)
+                .into_iter()
+                .map(move |id| (id, files.clone()))
+        })
         .collect();
     let case_settings: Vec<bool> = source
         .language_settings
@@ -265,18 +272,30 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let is_custom = |name: &String| dictionaries.iter().any(|custom| custom.name == *name);
+    // A cspell dictionary becomes the built-in one that has its words. Those that tilde uses in
+    // every file need no mention.
     let known = |names: Vec<String>, skip_custom: bool, notes: &mut Vec<String>| -> Vec<String> {
-        names
-            .into_iter()
-            .filter(|name| !(skip_custom && is_custom(name)))
-            .filter(|name| {
-                let found = is_custom(name) || dictionary::BUILT_IN.contains(&name.as_str());
-                if !found {
-                    notes.push(format!("dictionary `{name}` has no equivalent"));
+        let mut found: Vec<String> = Vec::new();
+        for name in names {
+            let translated = if is_custom(&name) {
+                if skip_custom {
+                    continue;
                 }
-                found
-            })
-            .collect()
+                name
+            } else if let Some(built_in) = dictionary::from_cspell(&name) {
+                if dictionary::ALWAYS.contains(&built_in) {
+                    continue;
+                }
+                built_in.to_owned()
+            } else {
+                notes.push(format!("dictionary `{name}` has no equivalent"));
+                continue;
+            };
+            if !found.contains(&translated) {
+                found.push(translated);
+            }
+        }
+        found
     };
     let (named, others) = split_languages(source.dictionaries, &is_custom);
     for id in named {
@@ -414,10 +433,36 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     let require_accents = match case_settings.last() {
         Some(required) => Accents::All(*required),
         None => {
+            // A language that every file uses keeps cspell's policy for every file. Where an
+            // override also names it, cspell needs its accents there alone, which tilde cannot
+            // say, so they stay optional and the note tells where.
+            let everywhere: Vec<&str> = config
+                .languages
+                .iter()
+                .filter_map(|name| language::find(name))
+                .map(Known::id)
+                .collect();
+            for (id, files) in &strict_in_overrides {
+                if everywhere.contains(id) && !strict_on_top.contains(id) {
+                    let name = language::find(id).map_or(*id, |known| match known {
+                        Known::Installable(language) => language.name,
+                        Known::BuiltIn(id) => id,
+                    });
+                    notes.push(format!(
+                        "{name} needs its accents in `{files}` in cspell; tilde accepts {name} without them in every file"
+                    ));
+                }
+            }
+            let is_strict = |id: &&str| {
+                strict_on_top.contains(id)
+                    || strict_in_overrides
+                        .iter()
+                        .any(|(strict, _)| strict == id && !everywhere.contains(id))
+            };
             let strict: Vec<String> = installable
                 .iter()
                 .map(|language| language.id)
-                .filter(|id| named_strict.contains(id))
+                .filter(is_strict)
                 .map(str::to_owned)
                 .collect();
             if source.case_sensitive == Some(true)
@@ -677,6 +722,20 @@ mod tests {
     }
 
     #[test]
+    fn cspell_dictionaries_become_built_in_ones() {
+        let (config, notes) = import_text(
+            "files: ['**']\ndictionaries: [golang, typescript, node, softwareTerms, companies, csharp, en-common-misspellings]\noverrides: [{filename: 'db/**', dictionaries: [sql]}]\n",
+        );
+        // `softwareTerms` and `companies` apply to every file in tilde already.
+        assert_eq!(config.use_dictionaries, ["go", "web", "dotnet"]);
+        assert_eq!(config.overrides[0].use_dictionaries, ["sql"]);
+        assert_eq!(
+            notes,
+            ["dictionary `en-common-misspellings` has no equivalent"]
+        );
+    }
+
+    #[test]
     fn carries_over_or_reports_every_setting() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("cspell.json");
@@ -691,7 +750,7 @@ mod tests {
                 "languageSettings": [{"languageId": "markdown", "dictionaries": ["x"]}],
                 "overrides": [{
                     "filename": "es.json",
-                    "language": "en-GB,es,fr,ru",
+                    "language": "en-GB,es,fr,he",
                     "ignoreRegExpList": ["/\"slug\": \"[a-z\\d-]+\"/g"],
                     "enabled": false
                 }]
@@ -719,7 +778,7 @@ mod tests {
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),
-                format!("tilde does not have the language `ru` in {place}"),
+                format!("tilde does not have the language `he` in {place}"),
                 "named pattern `urls` was not carried over".to_owned(),
             ]
         );
@@ -946,6 +1005,19 @@ mod tests {
     }
 
     #[test]
+    fn a_language_of_every_file_keeps_its_policy_where_an_override_names_it() {
+        // Spanish applies to every file without its accents, and cspell requires them only in
+        // the override, which tilde cannot say.
+        let (config, notes) = import_text(
+            "files: ['**']\nlanguage: en\nimport: '@cspell/dict-es-es/cspell-ext.json'\ndictionaries: [es-es]\noverrides: [{filename: '**/i18n/es.json', language: 'es,en'}]\n",
+        );
+        assert_eq!(config.languages, ["en", "es"]);
+        assert_eq!(config.require_accents, Accents::All(false));
+        assert!(notes.iter().any(|note| note
+            == "Spanish needs its accents in `**/i18n/es.json` in cspell; tilde accepts Spanish without them in every file"));
+    }
+
+    #[test]
     fn a_script_that_cannot_be_read_checks_every_file() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("cspell.json");
@@ -968,7 +1040,7 @@ mod tests {
         std::fs::write(
             &path,
             r#"{
-                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-ru_ru"],
+                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-he"],
                 "overrides": [
                     {"filename": "fr/**", "dictionaries": ["fr-fr", "python"]},
                     {"filename": "b/**", "language": "en"}
@@ -984,6 +1056,6 @@ mod tests {
         );
         assert_eq!(config.overrides[0].use_dictionaries, ["python"]);
         assert_eq!(config.overrides[1].languages.as_deref().unwrap(), ["en"]);
-        assert_eq!(notes[0], "import `@cspell/dict-ru_ru` was not followed");
+        assert_eq!(notes[0], "import `@cspell/dict-he` was not followed");
     }
 }

@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha512};
 
 use crate::dictionary::{self, Dictionary};
+use crate::tokenize::Script;
 
 /// Changes when the compiled files do, so that a new release does not read old ones.
 const FORMAT: &str = "2";
@@ -20,6 +21,8 @@ const LIMIT: u64 = 64 * 1024 * 1024;
 pub struct Language {
     pub id: &'static str,
     pub name: &'static str,
+    /// Words in another script than Latin are checked only in files of a language written in it.
+    pub script: Script,
     /// Locales and cspell dictionaries that mean the same language, in lowercase.
     aliases: &'static [&'static str],
     /// Whether the cspell package turns on `caseSensitive`, which covers accents too.
@@ -35,8 +38,21 @@ pub struct Language {
 
 pub const LANGUAGES: &[Language] = &[
     Language {
+        id: "bg",
+        name: "Bulgarian",
+        script: Script::Cyrillic,
+        aliases: &["bg-bg"],
+        requires_accents_in_cspell: false,
+        license: "MIT",
+        package: "dict-bg-bg",
+        version: "3.0.10",
+        file: "dict/bg_BG.trie.gz",
+        sha512: "fbb08cc422dfd682868ed53574d92d6611c3462e58444a78d19137c6baddc20260600d33ba30856a36e0b2d28d948556e5b899a4a89096deec92d551a828362f",
+    },
+    Language {
         id: "ca",
         name: "Catalan",
+        script: Script::Latin,
         aliases: &["ca-es"],
         requires_accents_in_cspell: false,
         license: "MIT",
@@ -48,6 +64,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "cs",
         name: "Czech",
+        script: Script::Latin,
         aliases: &["cs-cz"],
         requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
@@ -59,6 +76,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "da",
         name: "Danish",
+        script: Script::Latin,
         aliases: &["da-dk"],
         requires_accents_in_cspell: true,
         license: "LGPL-3.0",
@@ -70,6 +88,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "de",
         name: "German (Germany)",
+        script: Script::Latin,
         aliases: &["de-de"],
         requires_accents_in_cspell: true,
         license: "LGPL-3.0",
@@ -81,6 +100,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "de-at",
         name: "German (Austria)",
+        script: Script::Latin,
         aliases: &[],
         requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
@@ -90,8 +110,45 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "00ded47cd276b71cefdfc3c962d968f00c051e523720b4c3596794d6a905a187c081357083724bc48c00467376e0c6cc64e2771b90f14391be1729aaa2c99d61",
     },
     Language {
+        id: "el",
+        name: "Greek",
+        script: Script::Greek,
+        aliases: &["el-gr"],
+        requires_accents_in_cspell: false,
+        license: "GPL-3.0-or-later",
+        package: "dict-el",
+        version: "3.1.11",
+        file: "el_GR.trie.gz",
+        sha512: "7b92c399e8cb40717d64df85d964053eb255e8348ce3f09c73ac4b4fc4fe5bf2eec320179b1fa5e7fa1a4b21bb434b4c091562f9ed6f299795c9c2e3ba132fb1",
+    },
+    Language {
+        id: "en-au",
+        name: "English (Australia)",
+        script: Script::Latin,
+        aliases: &[],
+        requires_accents_in_cspell: false,
+        license: "LGPL-3.0",
+        package: "dict-en-au",
+        version: "1.1.34",
+        file: "en_AU.trie",
+        sha512: "0ae3262d5583b07dc054512e51a1027860e1e3b623aa2dcfdb171572c84ba534d33a2c65dcbe13495da2d23c67cd8b05eae42c53670dab8e1713d6421bb96399",
+    },
+    Language {
+        id: "en-ca",
+        name: "English (Canada)",
+        script: Script::Latin,
+        aliases: &[],
+        requires_accents_in_cspell: false,
+        license: "LGPL-3.0",
+        package: "dict-en-ca",
+        version: "1.0.72",
+        file: "en_CA.trie",
+        sha512: "9d38e400b5c2bc515e5ead60be0e972bc01fd338ff290fef74ad2c5d7473fc18a966d7056e8a6419034e318107a6c2439e49607f59acd91c7d45a8cb8e1a1cd5",
+    },
+    Language {
         id: "eo",
         name: "Esperanto",
+        script: Script::Latin,
         aliases: &[],
         requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
@@ -103,6 +160,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "es",
         name: "Spanish",
+        script: Script::Latin,
         aliases: &["es-es"],
         requires_accents_in_cspell: true,
         license: "LGPL-3.0",
@@ -114,6 +172,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "fi",
         name: "Finnish",
+        script: Script::Latin,
         aliases: &["fi-fi"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0",
@@ -125,6 +184,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "fr",
         name: "French",
+        script: Script::Latin,
         aliases: &["fr-fr"],
         requires_accents_in_cspell: true,
         license: "MIT",
@@ -134,8 +194,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "678cf01fe683f6049755a97bdc6ba8bdd2003660c216c5c0df0d4d1d7b6fdffe102af19e7953dfcd0af687ad26febd4474b872946ada8b1932e4498755ff28ce",
     },
     Language {
+        id: "fr-90",
+        name: "French (1990 reform)",
+        script: Script::Latin,
+        aliases: &["fr-reforme", "fr-fr-90"],
+        requires_accents_in_cspell: true,
+        license: "MIT",
+        package: "dict-fr-reforme",
+        version: "2.3.3",
+        file: "fr-reforme1990.trie.gz",
+        sha512: "5eb4cb0e92dddb7ce2ce36b2126777241335589e5110a772fab32067c625359077b8153a94b57cde677024c038d94418f5d4cb74080779c5cd2a4226509d6996",
+    },
+    Language {
         id: "gl",
         name: "Galician",
+        script: Script::Latin,
         aliases: &["gl-es"],
         requires_accents_in_cspell: false,
         license: "MIT",
@@ -147,6 +220,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "hr",
         name: "Croatian",
+        script: Script::Latin,
         aliases: &["hr-hr"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0",
@@ -158,6 +232,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "id",
         name: "Indonesian",
+        script: Script::Latin,
         aliases: &["id-id"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0-only",
@@ -169,6 +244,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "it",
         name: "Italian",
+        script: Script::Latin,
         aliases: &["it-it"],
         requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
@@ -178,8 +254,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "a87803568551fe5ef2cfabca5c4079af89766c691305b0763b573048f153ceffcca6ff692e3ebf4851db4fe6fd366de26ffa02505a67f51080bb5f1ab25f2976",
     },
     Language {
+        id: "lt",
+        name: "Lithuanian",
+        script: Script::Latin,
+        aliases: &["lt-lt"],
+        requires_accents_in_cspell: false,
+        license: "BSD-3-Clause",
+        package: "dict-lt-lt",
+        version: "4.0.9",
+        file: "lt_LT.trie.gz",
+        sha512: "5d413f9ec3490205e5269e038eb51b50b7c4ebb5c6c98d95e2b0667cbecbd9841f902676c26cb6163309006f93fb879dadc7ab7e2f7ad47949e9a98546896a84",
+    },
+    Language {
         id: "lv",
         name: "Latvian",
+        script: Script::Latin,
         aliases: &["lv-lv"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0-or-later",
@@ -189,8 +278,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "69cc860a6ceee04e79a0a864f1b9ecde43d4a62c5b6b766f1d0cb23c12118710872984263ef255ae504ed44cdcbf6904ac6971691568b9f8e2652daa9763ce9a",
     },
     Language {
+        id: "mk",
+        name: "Macedonian",
+        script: Script::Cyrillic,
+        aliases: &["mk-mk", "mk-cyrl"],
+        requires_accents_in_cspell: false,
+        license: "LGPL-3.0",
+        package: "dict-mk",
+        version: "1.0.7",
+        file: "dict/mk.trie",
+        sha512: "8dbf1fc0f6126a3951860a352e9d93d44e03f2b7d7fbe4eede4ee6134ba6eba4ce9b60287433493c083d0f5bd9ea73003ab148d65074401c56679b4117f620d5",
+    },
+    Language {
         id: "nb",
         name: "Norwegian Bokmål",
+        script: Script::Latin,
         aliases: &["nb-no", "no", "no-no"],
         requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
@@ -202,6 +304,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "nl",
         name: "Dutch",
+        script: Script::Latin,
         aliases: &["nl-nl"],
         requires_accents_in_cspell: true,
         license: "MIT",
@@ -211,8 +314,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "7065c4972166a38d0fb3fa1d36c820f6522f8d1313a9bf3bab073cbceead83e9e82b35e26326f2595a4439e9cb98abf091f39ba6a5c5954be4fb768b1beb0d95",
     },
     Language {
+        id: "nn",
+        name: "Norwegian Nynorsk",
+        script: Script::Latin,
+        aliases: &["nn-no"],
+        requires_accents_in_cspell: true,
+        license: "GPL-3.0-or-later",
+        package: "dict-nn-no",
+        version: "1.0.1",
+        file: "dict/nn-no.trie.gz",
+        sha512: "a34783ed41b083e955167cd5468a070aa9f818873ad88567c0d96ce7a3dfd22be350a1ad9b96e412d6ef7eaecd7697cd05aa26757aa61ae2fed7da9f9a72b5c2",
+    },
+    Language {
         id: "pl",
         name: "Polish",
+        script: Script::Latin,
         aliases: &["pl-pl"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0-or-later",
@@ -224,6 +340,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "pt",
         name: "Portuguese (Portugal)",
+        script: Script::Latin,
         aliases: &["pt-pt"],
         requires_accents_in_cspell: false,
         license: "LGPL-3.0",
@@ -235,6 +352,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "pt-br",
         name: "Portuguese (Brazil)",
+        script: Script::Latin,
         aliases: &[],
         requires_accents_in_cspell: true,
         license: "GPL-3.0-or-later",
@@ -246,6 +364,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "ro",
         name: "Romanian",
+        script: Script::Latin,
         aliases: &["ro-ro"],
         requires_accents_in_cspell: false,
         license: "GPL-3.0",
@@ -255,8 +374,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "7ff652328bcf899457ff6606a968ed37948b223349d2679bcf2c9481dc488a0abe3b556eef6ea47904a78c71f5bd4044113eb45f48cf73956bb1d7ce5df5fc16",
     },
     Language {
+        id: "ru",
+        name: "Russian",
+        script: Script::Cyrillic,
+        aliases: &["ru-ru"],
+        requires_accents_in_cspell: false,
+        license: "GPL-3.0-or-later",
+        package: "dict-ru_ru",
+        version: "2.3.6",
+        file: "ru_ru.trie.gz",
+        sha512: "84d937066ee9820d41ee4f3c970886e711e06a9070aba9f11c2223ed43360a1d3f5f5ab637d6ac29c399a4328daa3df4ad7f232e9e8f23e7993d7a58099646f1",
+    },
+    Language {
         id: "sk",
         name: "Slovak",
+        script: Script::Latin,
         aliases: &["sk-sk"],
         requires_accents_in_cspell: false,
         license: "MPL-2.0",
@@ -268,6 +400,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "sl",
         name: "Slovenian",
+        script: Script::Latin,
         aliases: &["sl-si"],
         requires_accents_in_cspell: true,
         license: "LGPL-3.0-or-later",
@@ -277,8 +410,21 @@ pub const LANGUAGES: &[Language] = &[
         sha512: "9d1a715df9c79ab3bf58393c3af80a87833142dcc2f09f1ad68757452cca05014b59d7eaf32a9459be84e095a0dab623de33ff9417e1c976f5795d4b8d6bc1f6",
     },
     Language {
+        id: "sr-cyrl",
+        name: "Serbian (Cyrillic)",
+        script: Script::Cyrillic,
+        aliases: &["sr-cyrl-rs"],
+        requires_accents_in_cspell: false,
+        license: "GPL-3.0-only",
+        package: "dict-sr-cyrl",
+        version: "1.1.9",
+        file: "dict/sr-cyrl.trie",
+        sha512: "cb2f7733eb7866c4b3d915e892e25100529fd65eb3b69290ff62f5d835780fa970378e10bfa709e7ef3d9e5917c285f47a30f9070331f663071eef90dd42f2f4",
+    },
+    Language {
         id: "sr-latn",
         name: "Serbian (Latin)",
+        script: Script::Latin,
         aliases: &["sr-latn-rs"],
         requires_accents_in_cspell: false,
         license: "GPL-3.0-only",
@@ -290,6 +436,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "sv",
         name: "Swedish",
+        script: Script::Latin,
         aliases: &["sv-se"],
         requires_accents_in_cspell: false,
         license: "GPL-3.0-or-later",
@@ -301,6 +448,7 @@ pub const LANGUAGES: &[Language] = &[
     Language {
         id: "tr",
         name: "Turkish",
+        script: Script::Latin,
         aliases: &["tr-tr"],
         requires_accents_in_cspell: false,
         license: "MIT",
@@ -308,6 +456,18 @@ pub const LANGUAGES: &[Language] = &[
         version: "3.0.9",
         file: "Turkish.trie.gz",
         sha512: "c0d887dd95c0e3fdfa5d2fbc5e85365681307bfe33f154d71a043d67215a54b081f4dc48bc9a8fe5ef0469b0af36d1f1c579f30025bcd274371410a1952c9344",
+    },
+    Language {
+        id: "uk",
+        name: "Ukrainian",
+        script: Script::Cyrillic,
+        aliases: &["uk-ua"],
+        requires_accents_in_cspell: false,
+        license: "GPL-3.0",
+        package: "dict-uk-ua",
+        version: "4.0.8",
+        file: "uk_ua.trie",
+        sha512: "1c64db8513c0d8fed70857f5995b66d7db5ea1f677c5c203d3b5b2a3c9d254662b3ab243a85f395d4cd732b131e5ceae6cf1be5bde19bdf5f5789732a3ef1565",
     },
 ];
 
@@ -326,6 +486,13 @@ impl Known {
         match self {
             Self::BuiltIn(id) => id,
             Self::Installable(language) => language.id,
+        }
+    }
+
+    pub const fn script(self) -> Script {
+        match self {
+            Self::BuiltIn(_) => Script::Latin,
+            Self::Installable(language) => language.script,
         }
     }
 }
@@ -512,12 +679,23 @@ mod tests {
             ("pl_PL", "pl"),
             ("sr-Latn", "sr-latn"),
             ("sr-Latn-RS", "sr-latn"),
+            ("ru_RU", "ru"),
+            ("uk-UA", "uk"),
+            ("sr-Cyrl", "sr-cyrl"),
+            ("mk-cyrl", "mk"),
+            ("bg_BG", "bg"),
+            ("el-GR", "el"),
+            ("en_AU", "en-au"),
+            ("en-CA", "en-ca"),
+            ("fr-reforme", "fr-90"),
+            ("nn-NO", "nn"),
+            ("lt-LT", "lt"),
         ] {
             assert_eq!(find(name).unwrap().id(), id);
         }
         assert!(find("tlh").is_none());
         let error = require("tlh").err().unwrap().to_string();
-        assert!(error.contains("tilde has en, en-gb, ca, "));
+        assert!(error.contains("tilde has en, en-gb, bg, ca, "));
     }
 
     #[test]

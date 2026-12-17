@@ -35,6 +35,9 @@ impl Rule {
     }
 }
 
+/// What joins the parts of a word, as in `don't` and the Ukrainian `пʼять`.
+const APOSTROPHES: [char; 3] = ['\'', '’', 'ʼ'];
+
 /// Text that is written by machines: links, hashes, colors, keys, and escapes.
 static MACHINE_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -71,7 +74,7 @@ pub fn check(text: &str, rules: &Rules, scope: &Scope<'_>) -> Vec<Finding> {
     let checks_flags = scope.flagged.iter().any(|flagged| !flagged.is_empty());
     let mut unknown: Vec<Word<'_>> = Vec::new();
     let mut forbidden: Vec<Word<'_>> = Vec::new();
-    for word in tokenize::words(text) {
+    for word in tokenize::words(text, scope.scripts) {
         if checks_flags {
             collect_forbidden(word, scope, &directives.words, &mut forbidden);
         }
@@ -139,7 +142,7 @@ fn collect_forbidden<'a>(
         return;
     }
     let mut start = 0;
-    for piece in word.text.split(['\'', '’']) {
+    for piece in word.text.split(APOSTROPHES) {
         let parts: Vec<_> = tokenize::camel_parts(piece).collect();
         if parts.len() > 1 || piece.len() < word.text.len() {
             for (offset, part) in parts {
@@ -210,7 +213,7 @@ fn collect_unknown<'a>(
     }
     let before = unknown.len();
     let mut start = 0;
-    for piece in word.text.split(['\'', '’']) {
+    for piece in word.text.split(APOSTROPHES) {
         let missing: Vec<_> = tokenize::camel_parts(piece)
             .filter(|(_, part)| !is_accepted(part))
             .collect();
@@ -430,6 +433,8 @@ mod tests {
 
     use super::*;
     use crate::config::{Accents, Config, Override};
+    use crate::dictionary::Dictionary;
+    use crate::tokenize::{Script, Scripts};
 
     fn unknown_with(config: Config, path: &str, text: &str) -> Vec<String> {
         let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
@@ -577,6 +582,25 @@ mod tests {
             unknown_with(config(false), "a.md", text),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn checks_another_script_only_where_a_language_is_written_in_it() {
+        let rules = Rules::compile(Config::default(), PathBuf::from("/project")).unwrap();
+        let russian = Dictionary::Words(["привет".to_owned(), "п'ять".to_owned()].into());
+        let text = "Привет, превет; пʼять recieve";
+        let found = |scope: &Scope<'_>| {
+            check(text, &rules, scope)
+                .into_iter()
+                .map(|finding| finding.word)
+                .collect::<Vec<_>>()
+        };
+        let mut scope = rules.scope(Path::new("a.md"));
+        assert_eq!(scope.scripts, Scripts::LATIN);
+        assert_eq!(found(&scope), ["recieve"]);
+        scope.dictionaries.push(&russian);
+        scope.scripts = Scripts::LATIN.with(Script::Cyrillic);
+        assert_eq!(found(&scope), ["превет", "recieve"]);
     }
 
     #[test]

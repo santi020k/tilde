@@ -5,15 +5,18 @@ import { readFile, writeFile } from "node:fs/promises";
 const VERSION = String.raw`(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)`;
 // The commands that install a version. The ones that install the latest release name none.
 const install = ["sh -s -- v{version}", 'TILDE_VERSION = "v{version}"', "tilde-cli@{version}"];
+// The action and the pre-commit hook, by their tags.
+const action = ["santi020k/tilde@v{version}", "rev: v{version}"];
 
 // Each pattern must match at least once, so a file that stops naming the version is noticed.
 const files = [
   { file: "Cargo.toml", patterns: ['^version = "{version}"$'] },
   { file: "Cargo.lock", patterns: ['^name = "tilde-cli"\nversion = "{version}"$'] },
-  { file: "README.md", patterns: [...install, "like `tilde {version}`"] },
+  { file: "README.md", patterns: [...install, ...action, "like `tilde {version}`"] },
   { file: "install.sh", patterns: ["install.sh v{version}", "sh -s -- v{version}"] },
   { file: "install.ps1", patterns: ['TILDE_VERSION = "v{version}"'] },
-  { file: "site/src/content/docs.md", patterns: [...install, "like `tilde {version}`"] },
+  { file: "site/src/content/docs.md", patterns: [...install, ...action, "like `tilde {version}`"] },
+  { file: "site/src/pages/index.astro", patterns: [action[0]] },
 ];
 
 const check = process.argv.includes("--check");
