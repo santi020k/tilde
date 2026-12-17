@@ -286,3 +286,16 @@ words that the upstream lists lack to `dictionaries/extra.txt`. See
 Before a release, `scripts/parity.sh <projects>` runs tilde beside cspell on projects that use
 cspell, without changing them, and exits with 1 when tilde finds words in a project that cspell
 passes.
+
+## Releasing
+
+A pull request that changes what users get adds a change file with `pnpm changeset`, as
+[.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
+opens or updates a pull request named `chore: release tilde`, which raises the version from the
+pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
+request builds and tests tilde for every platform, then publishes the GitHub release with the
+version's changelog section as its notes.
+
+`pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
+`Cargo.toml`, `Cargo.lock`, and the install commands in this README, `install.sh`, and on the site.
+`pnpm check:versions` checks that they agree, and CI runs it on every pull request.

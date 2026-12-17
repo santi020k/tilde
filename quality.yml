@@ -22,6 +22,11 @@ tasks:
     args: [run, --quiet, --locked, --, check, --format, github]
     parser: github-annotations
     required: true
+  versions:
+    name: Release versions
+    command: node
+    args: [scripts/sync-version.mjs, --check]
+    required: true
   pawl:
     name: Shared JavaScript and documentation policy
     command: pnpm

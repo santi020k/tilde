@@ -1,16 +1,21 @@
 {
-  "name": "@tilde/repository",
+  "name": "tilde",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "changeset": "changeset",
+    "check:versions": "node scripts/sync-version.mjs --check",
     "commit": "commitprompt",
     "hooks:install": "quality hooks install",
     "lint": "pawl check",
     "lint:fix": "pawl fix",
-    "quality": "quality check"
+    "quality": "quality check",
+    "version-packages": "changeset version && node scripts/sync-version.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@changesets/cli": "3.2.0",
     "@santi020k/commitprompt": "2.0.0",
     "@santi020k/pawl": "1.0.0",
     "@santi020k/pawl-policy": "1.0.0"

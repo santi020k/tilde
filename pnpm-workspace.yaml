@@ -1,4 +1,6 @@
+# The root is a package too, so that Changesets can raise tilde's version.
 packages:
+  - .
   - site
 
 allowBuilds:

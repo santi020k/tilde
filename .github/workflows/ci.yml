@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The Release PR workflow starts CI on its pull request, where GitHub does not start it.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,6 +45,28 @@ jobs:
       - run: cargo test --locked
       - name: Install every language from the npm registry
         run: cargo test --release --locked -- --ignored
+
+  release:
+    name: Versions and change files
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Check that every file names the same version
+        run: node scripts/sync-version.mjs --check
+      - if: github.event_name == 'pull_request'
+        run: corepack enable
+      - if: github.event_name == 'pull_request'
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter tilde
+      - name: Check that the pull request has a change file
+        if: github.event_name == 'pull_request'
+        run: pnpm exec changeset status --since "origin/$GITHUB_BASE_REF"
 
   site:
     name: Site
