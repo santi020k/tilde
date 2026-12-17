@@ -7,7 +7,9 @@ use anyhow::Result;
 use clap::ValueEnum;
 use serde::Serialize;
 
+use crate::check::Rule;
 use crate::config::Rules;
+use crate::dictionary;
 use crate::run::Report;
 use crate::suggest::suggest;
 
@@ -32,6 +34,8 @@ enum Record<'a> {
         column: usize,
         rule: &'static str,
         word: &'a str,
+        /// What is wrong, without the suggestions, so it stays the same when dictionaries change.
+        message: &'a str,
         suggestions: &'a [String],
     },
     Summary {
@@ -52,13 +56,29 @@ pub fn write(
         let scope = rules.scope(&file.relative);
         let path = file.path.to_string_lossy().replace('\\', "/");
         for finding in &file.findings {
-            let suggestions = suggestions
-                .entry(&finding.word)
-                .or_insert_with(|| suggest(&finding.word, &scope));
-            let (line, column, word) = (finding.line, finding.column, &finding.word);
+            let (line, column, word, rule) =
+                (finding.line, finding.column, &finding.word, finding.rule);
+            let replacements;
+            let suggestions: &[String] = match rule {
+                Rule::UnknownWord => suggestions
+                    .entry(word)
+                    .or_insert_with(|| suggest(word, &scope)),
+                Rule::ForbiddenWord => {
+                    replacements = scope
+                        .flagged(&dictionary::normalize(word))
+                        .unwrap_or_default();
+                    replacements
+                }
+            };
+            let message = match rule {
+                Rule::UnknownWord => format!("Unknown word `{word}`"),
+                Rule::ForbiddenWord => format!("Forbidden word `{word}`"),
+            };
             match format {
                 Format::Human => {
-                    write!(output, "{path}:{line}:{column}: unknown word `{word}`")?;
+                    let mut label = message.clone();
+                    label.replace_range(..1, &label[..1].to_lowercase());
+                    write!(output, "{path}:{line}:{column}: {label}")?;
                     if !suggestions.is_empty() {
                         write!(output, " (did you mean {}?)", suggestions.join(", "))?;
                     }
@@ -69,9 +89,15 @@ pub fn write(
                         .replace('%', "%25")
                         .replace(',', "%2C")
                         .replace(':', "%3A");
+                    let mut message = message.clone();
+                    if !suggestions.is_empty() {
+                        message.push_str(&format!("; did you mean {}?", suggestions.join(", ")));
+                    }
+                    let message = message.replace('%', "%25");
                     writeln!(
                         output,
-                        "::warning file={path},line={line},col={column},title=unknown-word::Unknown word `{word}`"
+                        "::warning file={path},line={line},col={column},title={}::{message}",
+                        rule.name()
                     )?;
                 }
                 Format::Json => {
@@ -81,8 +107,9 @@ pub fn write(
                             path: &path,
                             line,
                             column,
-                            rule: "unknown-word",
+                            rule: rule.name(),
                             word,
+                            message: &message,
                             suggestions,
                         },
                     )?;
@@ -106,15 +133,24 @@ pub fn write(
 }
 
 /// Each unknown word once, most frequent first, ready to review for `words`.
-pub fn write_words(report: &Report, output: &mut impl Write) -> Result<()> {
+pub fn write_words(report: &Report, plain: bool, output: &mut impl Write) -> Result<()> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for finding in report.files.iter().flat_map(|file| &file.findings) {
+    let unknown = report
+        .files
+        .iter()
+        .flat_map(|file| &file.findings)
+        .filter(|finding| finding.rule == Rule::UnknownWord);
+    for finding in unknown {
         *counts.entry(finding.word.to_lowercase()).or_default() += 1;
     }
     let mut counts: Vec<_> = counts.into_iter().collect();
     counts.sort_by(|left, right| right.1.cmp(&left.1));
     for (word, count) in counts {
-        writeln!(output, "{count:>5} {word}")?;
+        if plain {
+            writeln!(output, "{word}")?;
+        } else {
+            writeln!(output, "{count:>5} {word}")?;
+        }
     }
     Ok(())
 }

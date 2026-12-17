@@ -1,5 +1,5 @@
 ignore-patterns = ['"(?:nrtabf|abcdefg)[^"]+"']
-words = ["LOCALAPPDATA", "col·lecció", "c2patool", "pbxproj", "quiubo", "rsplit", "santi", "cadigo", "codigo", "código", "msvc", "rposition", "bokmål"]
+words = ["LOCALAPPDATA", "col·lecció", "c2patool", "pbxproj", "quiubo", "rsplit", "santi", "cadigo", "codigo", "código", "msvc", "rposition", "bokmål", "Pérez", "prelint", "selección", "seleccion", "Ángela", "safelist"]
 
 [files]
 exclude = ["THIRD_PARTY.md", "dictionaries/", "site/src/demo/"]

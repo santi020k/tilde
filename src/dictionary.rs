@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
+use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
 use crate::trie::Trie;
 
@@ -82,8 +83,22 @@ macro_rules! built_in {
 }
 
 built_in!(
-    "en", "en-gb", "software", "web", "npm", "rust", "swift", "kotlin", "python", "shell",
+    "en",
+    "en-gb",
+    "software",
+    "aws",
+    "cryptocurrencies",
+    "web",
+    "npm",
+    "rust",
+    "swift",
+    "kotlin",
+    "python",
+    "shell",
 );
+
+/// The dictionaries that apply to every file, whatever its language. cspell turns on the same.
+pub const ALWAYS: &[&str] = &["software", "aws", "cryptocurrencies"];
 
 /// Words that may be written together, like `page` and `error` in `pageerror`.
 static COMPOUNDS: LazyLock<fst::Set<&'static [u8]>> = LazyLock::new(|| {
@@ -228,12 +243,19 @@ impl Batches {
     }
 }
 
+/// The form that every lookup uses: lowercase, with a straight apostrophe, and with each accent
+/// joined to its letter, so that `Ángela` typed as `A` and a combining accent matches `ángela`.
 pub fn normalize(word: &str) -> String {
-    word.replace('’', "'").to_lowercase()
+    let word = word.replace('’', "'").to_lowercase();
+    if word.is_ascii() || is_nfc_quick(word.chars()) == IsNormalized::Yes {
+        word
+    } else {
+        word.nfc().collect()
+    }
 }
 
 /// Lowercases a letter and drops its accent, for Western European languages.
-fn unaccented(character: char) -> char {
+pub fn unaccented(character: char) -> char {
     let lower = character.to_lowercase().next().unwrap_or(character);
     match lower {
         'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',

@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -36,7 +37,8 @@ const DEFAULT_EXCLUDES: &[&str] = &[
 pub struct Config {
     /// `en` and `en-gb`, which are built in, or languages that `tilde install` downloads.
     pub languages: Vec<String>,
-    /// Set to false to accept words of installed languages without their accents, like `codigo`.
+    /// Set to false to accept words without their accents, like `codigo` for `código` and
+    /// `Pérez` for `Perez`, in every dictionary and in `words`.
     #[serde(skip_serializing_if = "is_enabled")]
     pub require_accents: bool,
     /// Shortest word to check.
@@ -50,6 +52,9 @@ pub struct Config {
     /// Extra accepted words, in any case.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
+    /// Words to report even where a dictionary has them, like `hte` or `whitelist->allowlist`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flag_words: Vec<String>,
     pub files: Files,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dictionaries: Vec<CustomDictionary>,
@@ -66,6 +71,7 @@ impl Default for Config {
             use_dictionaries: Vec::new(),
             ignore_patterns: Vec::new(),
             words: Vec::new(),
+            flag_words: Vec::new(),
             files: Files::default(),
             dictionaries: Vec::new(),
             overrides: Vec::new(),
@@ -121,6 +127,8 @@ pub struct Override {
     pub languages: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flag_words: Vec<String>,
     /// Regular expressions whose matches are not checked in these files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_patterns: Vec<String>,
@@ -184,20 +192,76 @@ pub fn add_languages(text: &str, ids: &[&str]) -> Result<String> {
     Ok(document.to_string())
 }
 
+/// Adds words to `words` in the text of a `tilde.toml`, keeping its comments and layout. Returns
+/// the new text and the words that were not there yet, in any case.
+pub fn add_words(text: &str, words: &[String]) -> Result<(String, Vec<String>)> {
+    let mut document: toml_edit::DocumentMut = text.parse()?;
+    if !document.contains_key("words") {
+        document.insert("words", toml_edit::value(toml_edit::Array::new()));
+    }
+    let list = document["words"]
+        .as_array_mut()
+        .context("`words` is not a list")?;
+    let mut present: HashSet<String> = list
+        .iter()
+        .filter_map(toml_edit::Value::as_str)
+        .map(dictionary::normalize)
+        .collect();
+    // A list written one word per line gets each new word on its own line too.
+    let prefix = list
+        .iter()
+        .last()
+        .and_then(|last| last.decor().prefix())
+        .and_then(|prefix| prefix.as_str())
+        .filter(|prefix| prefix.contains('\n'))
+        .map(str::to_owned);
+    // A comment after the last word stays with it.
+    let trailing = list.trailing().as_str().unwrap_or_default().to_owned();
+    let (comment, closing) = trailing.split_at(trailing.rfind('\n').unwrap_or(trailing.len()));
+    let mut added = Vec::new();
+    for word in words.iter().map(|word| word.trim()) {
+        if word.is_empty() || !present.insert(dictionary::normalize(word)) {
+            continue;
+        }
+        let mut value = toml_edit::Value::from(word);
+        if let Some(prefix) = &prefix {
+            let comment = if added.is_empty() { comment } else { "" };
+            value.decor_mut().set_prefix(format!("{comment}{prefix}"));
+        }
+        list.push_formatted(value);
+        added.push(word.to_owned());
+    }
+    if prefix.is_some() && !added.is_empty() {
+        list.set_trailing(closing);
+    }
+    let text = document.to_string();
+    toml::from_str::<Config>(&text).context("the result would not be a valid configuration")?;
+    Ok((text, added))
+}
+
 /// Accepted words. Entries with digits or punctuation, like `c2patool`, match a whole token.
 #[derive(Default)]
 pub struct WordSet {
     words: HashSet<String>,
     tokens: Vec<String>,
+    /// Whether `código` also accepts `codigo`, as cspell does unless it is case sensitive.
+    without_accents: bool,
 }
 
 impl WordSet {
-    pub fn new<S: AsRef<str>>(entries: impl IntoIterator<Item = S>) -> Self {
-        let mut set = Self::default();
+    pub fn new<S: AsRef<str>>(entries: impl IntoIterator<Item = S>, require_accents: bool) -> Self {
+        let mut set = Self::empty(require_accents);
         for entry in entries {
             set.insert(entry.as_ref());
         }
         set
+    }
+
+    pub fn empty(require_accents: bool) -> Self {
+        Self {
+            without_accents: !require_accents,
+            ..Self::default()
+        }
     }
 
     pub fn insert(&mut self, entry: &str) {
@@ -205,6 +269,16 @@ impl WordSet {
         if entry.is_empty() {
             return;
         }
+        if self.without_accents && !entry.is_ascii() {
+            let plain: String = entry.chars().map(dictionary::unaccented).collect();
+            if plain != entry {
+                self.insert_normalized(plain);
+            }
+        }
+        self.insert_normalized(entry);
+    }
+
+    fn insert_normalized(&mut self, entry: String) {
         if entry.chars().all(dictionary::is_word_character) {
             self.words.insert(entry);
         } else {
@@ -221,10 +295,55 @@ impl WordSet {
     }
 }
 
+/// Words that are reported wherever they appear, each with the replacements to suggest:
+/// `whitelist->allowlist` or `hte:the`.
+#[derive(Default)]
+pub struct FlagSet(HashMap<String, Vec<String>>);
+
+impl FlagSet {
+    pub fn new<S: AsRef<str>>(entries: impl IntoIterator<Item = S>) -> Self {
+        let mut set = Self::default();
+        for entry in entries {
+            let entry = entry.as_ref();
+            let (word, replacements) = entry
+                .split_once("->")
+                .or_else(|| entry.split_once(':'))
+                .unwrap_or((entry, ""));
+            let word = dictionary::normalize(word.trim());
+            if word.is_empty() {
+                continue;
+            }
+            let replacements = replacements
+                .split(',')
+                .map(str::trim)
+                .filter(|replacement| !replacement.is_empty())
+                .map(str::to_owned);
+            set.0.entry(word).or_default().extend(replacements);
+        }
+        set
+    }
+
+    /// The replacements for a flagged word, given in lowercase.
+    pub fn get(&self, lower: &str) -> Option<&[String]> {
+        self.0.get(lower).map(Vec::as_slice)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// npm runs `prelint` before `lint`, so `package.json` names its hooks this way. cspell skips
+/// them too.
+static NPM_SCRIPT_HOOKS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^\s*"(?:pre|post)[^"]+":"#).expect("valid npm hook pattern")
+});
+
 struct CompiledOverride {
     files: Gitignore,
     languages: Option<Vec<usize>>,
     words: WordSet,
+    flagged: FlagSet,
     ignore_patterns: Vec<Regex>,
     dictionaries: Vec<usize>,
 }
@@ -234,8 +353,10 @@ pub struct Rules {
     pub root: PathBuf,
     pub hidden: bool,
     pub min_word_length: usize,
+    pub require_accents: bool,
     ignore_patterns: Vec<Regex>,
     words: WordSet,
+    flagged: FlagSet,
     include: Option<Gitignore>,
     exclude: Gitignore,
     dictionaries: Vec<Dictionary>,
@@ -243,13 +364,23 @@ pub struct Rules {
     languages: Vec<usize>,
     by_name: HashMap<String, usize>,
     overrides: Vec<CompiledOverride>,
+    /// The files that decide how every other file is read: the configuration and its word lists.
+    pub inputs: Vec<PathBuf>,
 }
 
 /// What applies to one file.
 pub struct Scope<'a> {
     pub dictionaries: Vec<&'a Dictionary>,
     pub words: Vec<&'a WordSet>,
+    pub flagged: Vec<&'a FlagSet>,
     pub ignore_patterns: Vec<&'a Regex>,
+}
+
+impl Scope<'_> {
+    /// The replacements for a flagged word, given in lowercase.
+    pub fn flagged(&self, lower: &str) -> Option<&[String]> {
+        self.flagged.iter().find_map(|flagged| flagged.get(lower))
+    }
 }
 
 impl Rules {
@@ -261,7 +392,10 @@ impl Rules {
             dictionaries.push(dictionary::built_in(name)?);
         }
 
-        let mut always = vec![by_name["software"]];
+        let mut always: Vec<usize> = dictionary::ALWAYS
+            .iter()
+            .map(|name| by_name[*name])
+            .collect();
         // Kept apart from `by_name`, so that a custom dictionary may be named `es`.
         let mut by_language: HashMap<&str, usize> = language::BUILT_IN
             .iter()
@@ -290,9 +424,12 @@ impl Rules {
                 .collect()
         };
         let languages = resolve_languages(&config.languages)?;
+        let mut inputs = Vec::new();
         for custom in &config.dictionaries {
-            let dictionary = Dictionary::load(&root.join(&custom.path), custom.require_accents)
+            let path = root.join(&custom.path);
+            let dictionary = Dictionary::load(&path, custom.require_accents)
                 .with_context(|| format!("dictionary `{}`", custom.name))?;
+            inputs.push(path);
             if by_name
                 .insert(custom.name.clone(), dictionaries.len())
                 .is_some()
@@ -330,7 +467,8 @@ impl Rules {
                         .as_deref()
                         .map(resolve_languages)
                         .transpose()?,
-                    words: WordSet::new(&entry.words),
+                    words: WordSet::new(&entry.words, config.require_accents),
+                    flagged: FlagSet::new(&entry.flag_words),
                     ignore_patterns: regexes(&entry.ignore_patterns)?,
                     dictionaries: resolve(&entry.use_dictionaries)?,
                 })
@@ -351,8 +489,10 @@ impl Rules {
         Ok(Self {
             hidden: config.files.hidden,
             min_word_length: config.min_word_length,
+            require_accents: config.require_accents,
             ignore_patterns,
-            words: WordSet::new(&config.words),
+            words: WordSet::new(&config.words, config.require_accents),
+            flagged: FlagSet::new(&config.flag_words),
             include,
             exclude,
             dictionaries,
@@ -360,6 +500,7 @@ impl Rules {
             languages,
             by_name,
             overrides,
+            inputs,
             root,
         })
     }
@@ -394,7 +535,14 @@ impl Rules {
         let mut indexes = self.always.clone();
         let mut languages = &self.languages;
         let mut words = vec![&self.words];
+        let mut flagged = vec![&self.flagged];
         let mut ignore_patterns: Vec<_> = self.ignore_patterns.iter().collect();
+        if relative
+            .file_name()
+            .is_some_and(|name| name == "package.json")
+        {
+            ignore_patterns.push(&NPM_SCRIPT_HOOKS);
+        }
         let extension = relative
             .extension()
             .and_then(|extension| extension.to_str())
@@ -414,6 +562,7 @@ impl Rules {
                     languages = replacement;
                 }
                 words.push(&entry.words);
+                flagged.push(&entry.flagged);
                 ignore_patterns.extend(&entry.ignore_patterns);
                 indexes.extend(&entry.dictionaries);
             }
@@ -427,6 +576,7 @@ impl Rules {
                 .map(|index| &self.dictionaries[index])
                 .collect(),
             words,
+            flagged,
             ignore_patterns,
         }
     }
@@ -454,6 +604,52 @@ fn patterns<'a>(root: &Path, globs: impl Iterator<Item = &'a str>) -> Result<Git
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_words_once_in_the_layout_of_the_list() {
+        let words = |list: &[&str]| {
+            list.iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let (text, added) = add_words("", &words(&["Qwxzy", "qwxzy", " "])).unwrap();
+        assert_eq!(text, "words = [\"Qwxzy\"]\n");
+        assert_eq!(added, ["Qwxzy"]);
+
+        let listed =
+            "# Ours\nwords = [\n  \"alpha\",\n  \"beta\", # second\n]\n\n[files]\nhidden = true\n";
+        let (text, added) = add_words(listed, &words(&["BETA", "gamma"])).unwrap();
+        assert_eq!(added, ["gamma"]);
+        assert_eq!(
+            text,
+            "# Ours\nwords = [\n  \"alpha\",\n  \"beta\", # second\n  \"gamma\",\n]\n\n[files]\nhidden = true\n"
+        );
+        let config: Config = toml::from_str(&text).unwrap();
+        assert_eq!(config.words, ["alpha", "beta", "gamma"]);
+        assert!(add_words("words = 3\n", &words(&["a"])).is_err());
+    }
+
+    #[test]
+    fn words_accept_their_unaccented_form_when_accents_are_optional() {
+        let strict = WordSet::new(["selección"], true);
+        assert!(strict.contains("selección"));
+        assert!(!strict.contains("seleccion"));
+        let lenient = WordSet::new(["Selección"], false);
+        assert!(lenient.contains("selección"));
+        assert!(lenient.contains("seleccion"));
+    }
+
+    #[test]
+    fn flagged_words_carry_their_replacements() {
+        let flagged = FlagSet::new(["Whitelist->allowlist, safelist", "hte:the", "teh"]);
+        assert_eq!(
+            flagged.get("whitelist").unwrap(),
+            ["allowlist".to_owned(), "safelist".to_owned()]
+        );
+        assert_eq!(flagged.get("hte").unwrap(), ["the".to_owned()]);
+        assert!(flagged.get("teh").unwrap().is_empty());
+        assert!(flagged.get("the").is_none());
+    }
 
     #[test]
     fn adds_languages_without_touching_the_rest() {

@@ -27,6 +27,8 @@ build en-gb en-gb-mit
 extra=$here/extra.txt
 build software software-terms companies filetypes public-licenses fullstack git docker k8s markdown
 extra=
+build aws aws
+build cryptocurrencies cryptocurrencies
 "$tilde" compile-dictionary --compounds --output "$here/compounds.fst" $(files software-terms)
 build web html css fonts typescript node html-symbol-entities
 build npm npm

@@ -14,6 +14,30 @@
 - Suggest words with the accents of these languages, and read Catalan words like `col·lecció` whole.
 - `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
   and `--exclude` options. It says so when scripts disagree or cannot be read.
+- Accept the words a project uses with `tilde ignore Kubernetes`, which adds them to `words` in
+  `tilde.toml` and starts one when there is none. `tilde words --plain` lists unknown words without
+  their counts, ready to review and pass to it.
+- Report words that a project forbids, even where a dictionary has them, with `flag-words`, like
+  `whitelist->allowlist`. Their findings have the rule `forbidden-word`. `tilde import` carries over
+  cspell's `flagWords`.
+- Agree with cspell on the projects it already passes:
+  - With `require-accents = false`, accents are optional in `words`, in word lists, and in every
+    dictionary, so `seleccion` matches `selección` and `Pérez` matches `Perez`. `tilde import` sets
+    it whenever cspell ignored accents, also without other languages.
+  - Read `FFprobe`, `JLkotlin`, and `WIDTHxHEIGHT` with their run of capitals kept whole when that
+    makes them known words.
+  - Skip alphabets like `ABC…xyz0123456789+/` and keys in URL-safe Base64.
+  - Accept npm hooks like `prelint` in `package.json`.
+  - Add the `aws` and `cryptocurrencies` dictionaries, which apply to every file.
+  - Match accents typed as separate combining marks, like a decomposed `Ángela`.
+- Prepare for tools that run tilde, like Quality:
+  - Each JSON finding has a `message` that names its rule and word. It leaves the suggestions out,
+    so it stays the same when dictionaries change, and a baseline can match on it.
+  - Naming `tilde.toml` or one of its word lists checks every file, since taking a word out of a
+    list can make it unknown anywhere. A tool that passes only the files that changed now catches
+    that.
+  - The README and the site describe what such a tool can rely on: arguments, exit codes, every
+    JSON field, and when the report's `version` changes.
 
 ## 0.2.1
 

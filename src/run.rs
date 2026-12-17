@@ -22,15 +22,34 @@ pub struct FileReport {
 pub struct Report {
     pub files: Vec<FileReport>,
     pub checked: usize,
+    /// A path named on the command line that made the run check every file, as it was typed.
+    pub widened_by: Option<PathBuf>,
 }
 
 impl Report {
     pub fn total(&self) -> usize {
         self.files.iter().map(|file| file.findings.len()).sum()
     }
+
+    pub fn count(&self, rule: check::Rule) -> usize {
+        self.files
+            .iter()
+            .flat_map(|file| &file.findings)
+            .filter(|finding| finding.rule == rule)
+            .count()
+    }
 }
 
+/// Checks the named paths, or everything under `directory` without any. A change to the
+/// configuration or one of its word lists can turn any file's words unknown, so naming one of them,
+/// as a hook that passes changed files does, checks everything.
 pub fn run(rules: &Rules, directory: &Path, paths: &[PathBuf]) -> Result<Report> {
+    let inputs: Vec<PathBuf> = rules.inputs.iter().map(|path| identity(path)).collect();
+    let widened_by = paths
+        .iter()
+        .find(|path| inputs.contains(&identity(&directory.join(path))))
+        .cloned();
+    let paths = if widened_by.is_some() { &[][..] } else { paths };
     let targets: Vec<PathBuf> = if paths.is_empty() {
         vec![directory.to_path_buf()]
     } else {
@@ -112,7 +131,13 @@ pub fn run(rules: &Rules, directory: &Path, paths: &[PathBuf]) -> Result<Report>
     Ok(Report {
         files,
         checked: checked.into_inner(),
+        widened_by,
     })
+}
+
+/// A path as the file system resolves it, so `../x`, links, and `./x` compare equal.
+fn identity(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| clean(path))
 }
 
 /// The path that patterns apply to. A file outside the root goes by its name alone.

@@ -81,6 +81,7 @@ struct Cspell {
     language: String,
     words: Vec<String>,
     ignore_words: Vec<String>,
+    flag_words: Vec<String>,
     ignore_paths: Vec<String>,
     ignore_reg_exp_list: Vec<String>,
     dictionaries: Vec<String>,
@@ -161,6 +162,8 @@ struct CspellOverride {
     #[serde(default)]
     ignore_words: Vec<String>,
     #[serde(default)]
+    flag_words: Vec<String>,
+    #[serde(default)]
     ignore_reg_exp_list: Vec<String>,
     #[serde(default)]
     dictionaries: Vec<String>,
@@ -232,7 +235,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             enabled: source.dictionaries.contains(&definition.name),
             name: definition.name,
             path: definition.path,
-            require_accents: true,
+            require_accents,
         })
         .collect();
     for import in source.import.map(OneOrMany::into_vec).unwrap_or_default() {
@@ -330,6 +333,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             files: globs(&files, &mut notes),
             languages: replacement.filter(|replacement| *replacement != languages),
             words: entry.words.into_iter().chain(entry.ignore_words).collect(),
+            flag_words: entry.flag_words,
             ignore_patterns: translate_patterns(entry.ignore_reg_exp_list, &mut notes),
             use_dictionaries,
         });
@@ -383,6 +387,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             .into_iter()
             .chain(source.ignore_words)
             .collect(),
+        flag_words: source.flag_words,
         files,
         dictionaries,
         overrides,
@@ -397,7 +402,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
     Ok((
         Config {
-            require_accents: require_accents || installable.is_empty(),
+            require_accents,
             ..config
         },
         notes,
@@ -645,6 +650,7 @@ mod tests {
         .unwrap();
         let (config, notes) = import(&path).unwrap();
         assert_eq!(config.min_word_length, 5);
+        assert_eq!(config.flag_words, ["hte"]);
         assert!(config.files.hidden);
         assert_eq!(config.ignore_patterns, ["c2patool"]);
         assert_eq!(
@@ -660,7 +666,6 @@ mod tests {
         assert_eq!(
             notes[..notes.len() - 2],
             [
-                "setting `flagWords` was not carried over".to_owned(),
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),

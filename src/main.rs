@@ -19,6 +19,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
+use crate::check::Rule;
 use crate::config::{Config, Rules};
 use crate::language::{Known, Store};
 use crate::output::Format;
@@ -32,7 +33,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Report unknown words. Exits with 1 when it finds any, and 2 when it cannot run
+    /// Report unknown and forbidden words. Exits with 1 when it finds any, and 2 when it cannot run
     Check {
         #[command(flatten)]
         target: Target,
@@ -43,6 +44,16 @@ enum Command {
     Words {
         #[command(flatten)]
         target: Target,
+        /// Print only the words, one per line, without their counts
+        #[arg(long)]
+        plain: bool,
+    },
+    /// Accept words that this project uses, like names: adds them to `words` in tilde.toml
+    Ignore {
+        /// Words to accept, in any case. `tilde ignore $(tilde words --plain)` accepts every
+        /// unknown word, so review that list first
+        #[arg(required = true)]
+        words: Vec<String>,
     },
     /// Install languages and add them to tilde.toml
     Add {
@@ -108,7 +119,8 @@ impl Target {
             _ => &directory,
         };
         let root = root.to_path_buf();
-        let rules = Rules::compile(config, root)?;
+        let mut rules = Rules::compile(config, root)?;
+        rules.inputs.extend(file);
         let report = run::run(&rules, &directory, &self.paths)?;
         Ok((rules, report))
     }
@@ -132,16 +144,32 @@ fn execute(command: Command) -> Result<ExitCode> {
             output::write(&report, &rules, format, &mut output)?;
             output.flush()?;
             if matches!(format, Format::Human) {
+                if let Some(input) = &report.widened_by {
+                    eprintln!(
+                        "note: {} applies to every file, so every file was checked",
+                        input.display()
+                    );
+                }
+                let forbidden = report.count(Rule::ForbiddenWord);
+                let found = match forbidden {
+                    0 => format!("{} unknown words", report.total()),
+                    _ => format!(
+                        "{} unknown and {forbidden} forbidden words",
+                        report.total() - forbidden
+                    ),
+                };
                 eprintln!(
-                    "{} unknown words in {} of {} files",
-                    report.total(),
+                    "{found} in {} of {} files",
                     report.files.len(),
                     report.checked
                 );
             }
             return Ok(ExitCode::from(u8::from(report.total() > 0)));
         }
-        Command::Words { target } => output::write_words(&target.run()?.1, &mut output)?,
+        Command::Words { target, plain } => {
+            output::write_words(&target.run()?.1, plain, &mut output)?;
+        }
+        Command::Ignore { words } => ignore(&words)?,
         Command::Add { languages } => add(&languages)?,
         Command::Install { config } => {
             let directory =
@@ -209,20 +237,40 @@ fn execute(command: Command) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Installs first, so a failed download leaves `tilde.toml` as it was.
-fn add(names: &[String]) -> Result<()> {
+/// The `tilde.toml` that applies here, or a new one in this directory, with its text.
+fn nearest_config() -> Result<(PathBuf, String)> {
     let directory = std::env::current_dir().context("could not read the current directory")?;
-    let known: Vec<Known> = names
-        .iter()
-        .map(|name| language::require(name))
-        .collect::<Result<_>>()?;
     let path = Config::find(&directory).unwrap_or_else(|| directory.join(config::FILE_NAMES[0]));
-    let before = if path.exists() {
+    let text = if path.exists() {
         Config::read(&path)?;
         std::fs::read_to_string(&path)?
     } else {
         String::new()
     };
+    Ok((path, text))
+}
+
+fn ignore(words: &[String]) -> Result<()> {
+    let (path, before) = nearest_config()?;
+    let (after, added) = config::add_words(&before, words)
+        .with_context(|| format!("could not edit {}", path.display()))?;
+    if added.is_empty() {
+        eprintln!("{} already accepts {}", path.display(), words.join(", "));
+    } else {
+        std::fs::write(&path, after)
+            .with_context(|| format!("could not write {}", path.display()))?;
+        eprintln!("added {} to {}", added.join(", "), path.display());
+    }
+    Ok(())
+}
+
+/// Installs first, so a failed download leaves `tilde.toml` as it was.
+fn add(names: &[String]) -> Result<()> {
+    let known: Vec<Known> = names
+        .iter()
+        .map(|name| language::require(name))
+        .collect::<Result<_>>()?;
+    let (path, before) = nearest_config()?;
     let ids: Vec<_> = known.iter().map(|language| language.id()).collect();
     let after = config::add_languages(&before, &ids)
         .with_context(|| format!("could not edit {}", path.display()))?;
