@@ -436,7 +436,9 @@ jobs:
           major=${TAG%%.*}
           # The release created its tag on the commit that raised the version.
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-          if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" >/dev/null 2>&1; then
+          # `git/ref/` answers only the exact tag. `git/refs/tags/v1` also answers when only tags that
+          # start with v1, like v1.0.0, exist, and the update would then fail.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" >/dev/null 2>&1; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" \
               -f sha="$sha" -F force=true >/dev/null
           else
