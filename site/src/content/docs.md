@@ -5,13 +5,13 @@ tilde is an early release, so its configuration and output may still change.
 The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.0/install.sh | sh -s -- santi020k/tilde v0.2.0
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.1/install.sh | sh -s -- santi020k/tilde v0.2.1
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.2.0 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.2.1 --locked
 ```
 
 ## Commands

@@ -16,13 +16,13 @@ puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DI
 directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.0/install.sh | sh -s -- santi020k/tilde v0.2.0
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.1/install.sh | sh -s -- santi020k/tilde v0.2.1
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.2.0 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.2.1 --locked
 ```
 
 ## Use
