@@ -38,7 +38,7 @@ irm https://tilde.santi020k.com/install.ps1 | iex
 ```
 
 Both install the latest release. To install a version, pass it to the script, like
-`sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set
+`sh -s -- v0.6.0`, or set `$env:TILDE_VERSION = "v0.6.0"` before PowerShell runs it. Set
 `TILDE_INSTALL_DIR` to use another directory.
 
 With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate
@@ -50,7 +50,7 @@ cargo install tilde-cli --locked
 
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub
 release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like
-`tilde-cli@0.5.0`.
+`tilde-cli@0.6.0`.
 
 ## Use
 
@@ -200,7 +200,7 @@ In GitHub Actions, without Quality:
 ```yaml
 - name: Install tilde
   run: |
-    curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
+    curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
     echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 - run: tilde install
 - run: tilde check --format github
@@ -302,7 +302,7 @@ when a field changes meaning or goes away.
 `tilde install` downloads the languages that `tilde.toml` names and does nothing when there are
 none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or
 `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the
-version, like `tilde 0.5.0`.
+version, like `tilde 0.6.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 
