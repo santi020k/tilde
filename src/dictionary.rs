@@ -1,5 +1,6 @@
 //! Word lists: the ones built into the binary, and files that a repository provides.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::io::Read;
 use std::path::Path;
@@ -10,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use crate::trie::Trie;
 
 pub enum Dictionary {
-    BuiltIn(fst::Set<&'static [u8]>),
+    Compiled(fst::Set<Cow<'static, [u8]>>),
     Trie { trie: Trie, require_accents: bool },
     Words(HashSet<String>),
 }
@@ -19,7 +20,7 @@ impl Dictionary {
     /// Looks up a word. `lower` is the lowercase form of `word`.
     pub fn contains(&self, word: &str, lower: &str) -> bool {
         match self {
-            Self::BuiltIn(set) => set.contains(lower),
+            Self::Compiled(set) => set.contains(lower),
             Self::Words(words) => words.contains(lower),
             Self::Trie {
                 trie,
@@ -37,6 +38,11 @@ impl Dictionary {
                         })
             }
         }
+    }
+
+    /// Reads a dictionary that `compile` or `compile_language` wrote.
+    pub fn compiled(bytes: Vec<u8>) -> Result<Self> {
+        Ok(Self::Compiled(fst::Set::new(Cow::Owned(bytes))?))
     }
 
     /// Without `require_accents`, `codigo` is accepted where the dictionary has `código`.
@@ -103,7 +109,7 @@ pub fn built_in(name: &str) -> Result<Dictionary> {
             BUILT_IN.join(", ")
         );
     };
-    Ok(Dictionary::BuiltIn(fst::Set::new(bytes)?))
+    Ok(Dictionary::Compiled(fst::Set::new(Cow::Borrowed(bytes))?))
 }
 
 /// The built-in dictionaries a file needs beyond its languages and `software`.
@@ -161,6 +167,40 @@ pub fn compile(
     Ok(fst::Set::from_iter(words)?.into_fst().into_inner())
 }
 
+/// Compiles the word list of an installed language, with its accents required and without.
+pub fn compile_language(list: &[u8]) -> Result<[Vec<u8>; 2]> {
+    let trie = Trie::parse(&decode(list.to_vec())?)?;
+    let sorted = |mut words: Vec<String>| {
+        words.sort_unstable();
+        words.dedup();
+        words
+    };
+    let compile = |words: &[String]| -> Result<Vec<u8>> {
+        Ok(fst::Set::from_iter(words)?.into_fst().into_inner())
+    };
+    // Some lists expand to millions of words, which sort much faster in place than in a tree.
+    let mut words: Vec<String> = Vec::new();
+    trie.for_each_word(&mut |word| {
+        // `~` marks a form without case or accents, `!` a forbidden word, and `+` a word part.
+        if word.starts_with(['~', '!']) || word.contains(['+', '*']) {
+            return;
+        }
+        // The checker accepts `arc-en-ciel` and `dell'acqua` by their parts. Listing the parts
+        // covers `lorsqu`, and spares the list every noun after every article.
+        let parts = word.split(|c: char| c == '\'' || !is_word_character(c));
+        words.extend(parts.filter(|part| !part.is_empty()).map(normalize));
+    });
+    let mut words = sorted(words);
+    let strict = compile(&words)?;
+    let without_accents: Vec<_> = words
+        .iter()
+        .filter(|word| !word.is_ascii())
+        .map(|word| word.chars().map(unaccented).collect())
+        .collect();
+    words.extend(without_accents);
+    Ok([strict, compile(&sorted(words))?])
+}
+
 pub fn normalize(word: &str) -> String {
     word.replace('’', "'").to_lowercase()
 }
@@ -180,8 +220,9 @@ fn unaccented(character: char) -> char {
     }
 }
 
-fn is_word_character(character: char) -> bool {
-    character.is_alphabetic() || character == '\''
+/// The middle dot joins the letters of Catalan words like `col·lecció`.
+pub fn is_word_character(character: char) -> bool {
+    character.is_alphabetic() || matches!(character, '\'' | '·')
 }
 
 /// Reads one entry per line. `#` starts a comment and `!` a word to leave out.
@@ -216,14 +257,18 @@ fn read_text(path: &Path) -> Result<String> {
         ),
         _ => format!("could not read {}", path.display()),
     })?;
+    decode(bytes).with_context(|| format!("could not read {}", path.display()))
+}
+
+/// Text that may be gzipped.
+fn decode(bytes: Vec<u8>) -> Result<String> {
     if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return String::from_utf8(bytes)
-            .with_context(|| format!("{} is not UTF-8", path.display()));
+        return String::from_utf8(bytes).context("it is not UTF-8");
     }
     let mut text = String::new();
     flate2::read::MultiGzDecoder::new(bytes.as_slice())
         .read_to_string(&mut text)
-        .with_context(|| format!("could not decompress {}", path.display()))?;
+        .context("it could not be decompressed")?;
     Ok(text)
 }
 

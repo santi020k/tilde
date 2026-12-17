@@ -5,13 +5,13 @@ tilde is an early release, so its configuration and output may still change.
 The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.1/install.sh | sh -s -- santi020k/tilde v0.2.1
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.3.0/install.sh | sh -s -- santi020k/tilde v0.3.0
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.2.1 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.3.0 --locked
 ```
 
 ## Commands
@@ -20,6 +20,7 @@ cargo install --git https://github.com/santi020k/tilde --tag v0.2.1 --locked
 tilde check                # the whole project
 tilde check README.md src  # some of it
 tilde words                # each unknown word once, most frequent first
+tilde add es               # check Spanish too
 ```
 
 `check` skips files that Git ignores. Its exit code tells a script what happened:
@@ -49,6 +50,7 @@ tilde words                # each unknown word once, most frequent first
 
 ```toml
 languages = ["en", "en-gb"]          # default: ["en"]
+require-accents = true               # in installed languages, or a list like ["fr"]
 min-word-length = 4
 use-dictionaries = ["python"]        # in every file, whatever its extension
 ignore-patterns = ['build-\w+']
@@ -60,11 +62,12 @@ exclude = ["packages/*/generated/"]
 hidden = true                        # also check dotfiles
 
 [[dictionaries]]                     # a word list, or a cspell trie
-name = "es"
-path = "node_modules/@cspell/dict-es-es/Spanish.trie.gz"
+name = "team"
+path = "words.txt"
 
 [[overrides]]
 files = ["docs/es/"]
+languages = ["es"]                   # instead of the main list
 words = ["quiubo"]
 ignore-patterns = ['slug: \S+']      # also use-dictionaries
 ```
@@ -75,22 +78,40 @@ To start the `words` list in an existing project, run `tilde words` and copy the
 
 These are built in: `en`, `en-gb`, `software`, `web`, `npm`, `rust`, `swift`, `kotlin`, `python`, and `shell`. `software` always applies, and the others follow the file extension. `en-gb` applies only when `languages` lists it.
 
-### Spanish
+## Languages
 
-Spanish is not built in, because its dictionary is LGPL licensed. Add its package, then name it in `tilde.toml`:
+To check another language, add it:
 
 ```sh
-npm install --save-dev @cspell/dict-es-es
+tilde add es      # installs Spanish and adds it to tilde.toml
+tilde install     # installs what tilde.toml names, for CI and for your team
+tilde languages   # lists every language, its license, and whether it is installed
 ```
+
+| Name    | Language              | License          |
+| ------- | --------------------- | ---------------- |
+| `en`    | English (US)          | Built in         |
+| `en-gb` | English (UK)          | Built in         |
+| `ca`    | Catalan               | MIT              |
+| `es`    | Spanish               | LGPL-3.0         |
+| `fr`    | French                | MIT              |
+| `it`    | Italian               | GPL-3.0-or-later |
+| `pt`    | Portuguese (Portugal) | LGPL-3.0         |
+| `pt-br` | Portuguese (Brazil)   | GPL-3.0-or-later |
+
+Each tilde release names one exact cspell package for each language. `tilde install` downloads it from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never downloads: when a language is missing, it exits with 2. After an update of tilde, run `tilde install` again.
+
+A mistake in one language is often a word in another, so name a language only where it is used. `languages` in an override replaces the main list in its files:
 
 ```toml
-[[dictionaries]]
-name = "es"
-path = "node_modules/@cspell/dict-es-es/Spanish.trie.gz"
-require-accents = false              # default: true
+[[overrides]]
+files = ["docs/es/"]
+languages = ["es"]
 ```
 
-With `require-accents = false`, `codigo` is accepted as well as `código`.
+With `require-accents = false` at the top of `tilde.toml`, `codigo` is accepted as well as `código`. A list, like `require-accents = ["fr"]`, requires accents only in those languages.
+
+`TILDE_CACHE_DIR` moves the directory for languages, and `TILDE_NPM_REGISTRY` downloads from a mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary under `[[dictionaries]]`.
 
 ## Comments
 
@@ -125,4 +146,4 @@ tasks:
 tilde import cspell.config.yaml
 ```
 
-This writes `tilde.toml` and lists what did not carry over. Spanish keeps the accent policy that cspell applied. If you pass file patterns to cspell on its command line, add them to `include` under `[files]`. The two use different word lists, so expect a few new findings the first time you run `tilde check`.
+This writes `tilde.toml` and lists what did not carry over. Languages keep the accent policy that cspell applied. The files to check come from `files` in that configuration, or else from the cspell script in the `package.json` beside it. The two use different word lists, so expect a few new findings the first time you run `tilde check`.

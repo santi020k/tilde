@@ -27,6 +27,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Install every language from the npm registry
+        run: cargo test --release --locked -- --ignored
       - run: cargo run --locked -- check --format github
 
   windows:
@@ -39,6 +41,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@2f23094580934550665656a20a304b836fc9c39b # 1.85.0
       - run: cargo test --locked
+      - name: Install every language from the npm registry
+        run: cargo test --release --locked -- --ignored
 
   site:
     name: Site

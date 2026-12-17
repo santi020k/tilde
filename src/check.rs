@@ -176,7 +176,7 @@ fn matches_token(text: &str, word: &Word<'_>, scope: &Scope<'_>, extra: &WordSet
 
 /// The unbroken run of letters, digits, and joining punctuation around a word.
 fn token_around<'a>(text: &'a str, word: &Word<'_>) -> &'a str {
-    let joins = |character: char| character.is_alphanumeric() || "_-.+/='’".contains(character);
+    let joins = |character: char| character.is_alphanumeric() || "_-.+/='’·".contains(character);
     // A generated line can be megabytes long without a break, so the search is bounded.
     const REACH: usize = 128;
     let mut start = word.offset;
@@ -427,10 +427,33 @@ mod tests {
     }
 
     #[test]
+    fn an_override_replaces_the_languages_in_its_files() {
+        let config = || Config {
+            overrides: vec![Override {
+                files: vec!["docs/uk/".to_owned()],
+                languages: Some(vec!["en-GB".to_owned()]),
+                words: Vec::new(),
+                ignore_patterns: Vec::new(),
+                use_dictionaries: Vec::new(),
+            }],
+            ..Config::default()
+        };
+        assert_eq!(
+            unknown_with(config(), "docs/a.txt", "aeroplane"),
+            ["aeroplane"]
+        );
+        assert_eq!(
+            unknown_with(config(), "docs/uk/a.txt", "aeroplane"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn overrides_apply_to_their_files() {
         let config = || Config {
             overrides: vec![Override {
                 files: vec!["docs/**".to_owned()],
+                languages: None,
                 words: vec!["qwxzy".to_owned()],
                 ignore_patterns: Vec::new(),
                 use_dictionaries: Vec::new(),

@@ -7,8 +7,10 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::config::{Config, CustomDictionary, Files, Override};
+use crate::config::{Accents, Config, CustomDictionary, Files, Override};
 use crate::dictionary;
+use crate::language::{self, Known};
+use crate::script::{self, Scripts};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -175,41 +177,43 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     // JSON is also YAML.
     let source: Cspell = yaml_serde::from_str(&text)
         .with_context(|| format!("could not parse {}", path.display()))?;
-    let root = path.parent().unwrap_or_else(|| Path::new("."));
     let mut notes = Vec::new();
 
-    // cspell's `caseSensitive` covers accents too. Its Spanish package turns it on when the
-    // configuration names Spanish as a language.
-    let names_spanish =
-        locales(&source.language).any(|language| matches!(language.as_str(), "es" | "es-es"));
+    let mut languages = Vec::new();
+    for name in locales(&source.language) {
+        match language::find(&name) {
+            Some(known) => add_language(&mut languages, known.id()),
+            None => notes.push(format!("tilde does not have the language `{name}`")),
+        }
+    }
+
+    // cspell's `caseSensitive` covers accents too. These packages turn it on when the
+    // configuration names their language.
+    // cspell's `caseSensitive` covers accents too. These packages turn it on where a
+    // configuration names their language, and only for that language's words there.
+    let named_strict: Vec<&str> = std::iter::once(&source.language)
+        .chain(
+            source
+                .overrides
+                .iter()
+                .filter_map(|entry| entry.language.as_ref()),
+        )
+        .flat_map(|names| locales(names))
+        .filter_map(|name| language::find(&name))
+        .map(Known::id)
+        .filter(|id| needs_accents(id))
+        .collect();
     let case_settings: Vec<bool> = source
         .language_settings
         .iter()
         .filter(|setting| setting.applies(&source.language))
         .filter_map(|setting| setting.case_sensitive)
         .collect();
-    let require_accents = case_settings
-        .last()
-        .copied()
-        .or_else(|| names_spanish.then_some(true))
-        .or(source.case_sensitive)
-        .unwrap_or(false);
     if case_settings.last().copied().or(source.case_sensitive) == Some(true) {
         notes.push(
-            "tilde accepts words in any case, so `caseSensitive` carries over only as whether Spanish needs its accents"
+            "tilde accepts words in any case, so `caseSensitive` carries over only as whether installed languages need their accents"
                 .to_owned(),
         );
-    }
-
-    let mut languages = Vec::new();
-    for language in locales(&source.language) {
-        match language.as_str() {
-            name @ ("en" | "en-gb") => languages.push(name.to_owned()),
-            "en-us" => languages.push("en".to_owned()),
-            // Spanish arrives through the import below.
-            "es" | "es-es" => {}
-            other => notes.push(format!("language `{other}` has no built-in dictionary")),
-        }
     }
     if languages.is_empty() {
         languages.push("en".to_owned());
@@ -226,7 +230,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             }
         }
     }
-    let mut dictionaries: Vec<_> = source
+    let dictionaries: Vec<_> = source
         .dictionary_definitions
         .into_iter()
         .map(|definition| CustomDictionary {
@@ -237,30 +241,24 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         })
         .collect();
     for import in source.import.map(OneOrMany::into_vec).unwrap_or_default() {
-        if import.contains("dict-es-es") {
-            let path = PathBuf::from("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
-            if !root.join(&path).is_file() {
-                notes.push(
-                    "the Spanish dictionary is not installed; add `@cspell/dict-es-es` to your dev dependencies before removing cspell"
-                        .to_owned(),
-                );
-            }
-            dictionaries.push(CustomDictionary {
-                name: "es-es".to_owned(),
-                path,
-                enabled: true,
-                require_accents,
-            });
-        } else {
+        let language = import
+            .split(['/', '\\'])
+            .find_map(|part| part.strip_prefix("dict-"))
+            .and_then(installable);
+        let Some(id) = language else {
             notes.push(format!("import `{import}` was not followed"));
+            continue;
+        };
+        // An imported language may be meant only for the files of an override.
+        let is_for_some_files = source.overrides.iter().any(|entry| {
+            let locales = entry.language.iter().flat_map(|names| names.split(','));
+            locales
+                .chain(entry.dictionaries.iter().map(String::as_str))
+                .any(|name| installable(name) == Some(id))
+        });
+        if !is_for_some_files {
+            add_language(&mut languages, id);
         }
-    }
-
-    let has_spanish = dictionaries.iter().any(|custom| custom.name == "es-es");
-    if names_spanish && !has_spanish {
-        notes.push(
-            "Spanish was not set up, because `@cspell/dict-es-es` is not imported".to_owned(),
-        );
     }
 
     let is_custom = |name: &String| dictionaries.iter().any(|custom| custom.name == *name);
@@ -277,7 +275,11 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             })
             .collect()
     };
-    let use_dictionaries = known(source.dictionaries, true, &mut notes);
+    let (named, others) = split_languages(source.dictionaries, &is_custom);
+    for id in named {
+        add_language(&mut languages, id);
+    }
+    let use_dictionaries = known(others, true, &mut notes);
 
     for (key, value) in &source.unread {
         if matters(key, value) {
@@ -309,24 +311,30 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
                 notes.push(format!("`{key}` in {place} was not carried over"));
             }
         }
-        let mut use_dictionaries = known(entry.dictionaries, false, &mut notes);
+        let mut replacement = None;
         if let Some(language) = &entry.language {
-            let named: Vec<_> = language.split(',').filter_map(language_name).collect();
-            for name in &named {
-                match name.as_str() {
-                    "en" | "en-gb" if languages.contains(name) => {}
-                    "en" | "en-gb" => use_dictionaries.push(name.clone()),
-                    // The Spanish dictionary already applies to every file.
-                    "es" if has_spanish => {}
-                    _ => notes.push(format!("language `{name}` in {place} has no dictionary")),
+            let mut found = Vec::new();
+            for name in locales(language) {
+                match language::find(&name) {
+                    Some(known) => add_language(&mut found, known.id()),
+                    None => notes.push(format!(
+                        "tilde does not have the language `{name}` in {place}"
+                    )),
                 }
             }
-            for name in languages.iter().filter(|name| !named.contains(name)) {
-                notes.push(format!("{place} still accepts `{name}` words"));
+            if !found.is_empty() {
+                replacement = Some(found);
             }
         }
+        let (named, others) = split_languages(entry.dictionaries, &is_custom);
+        for id in named {
+            add_language(replacement.get_or_insert_with(|| languages.clone()), id);
+        }
+        let use_dictionaries = known(others, false, &mut notes);
         overrides.push(Override {
             files: globs(&files, &mut notes),
+            // An override that names the main languages may undo one before it.
+            languages: replacement,
             words: entry.words.into_iter().chain(entry.ignore_words).collect(),
             ignore_patterns: translate_patterns(entry.ignore_reg_exp_list, &mut notes),
             use_dictionaries,
@@ -334,12 +342,110 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let ignore_patterns = translate_patterns(source.ignore_reg_exp_list, &mut notes);
-    // In `files`, `!` leaves files out, wherever they are.
-    let (left_out, selected): (Vec<_>, Vec<_>) = globs(&source.files, &mut notes)
+    let (include, left_out) = select(&source.files, source.enable_glob_dot, "`files`", &mut notes);
+    let mut files = Files {
+        include,
+        exclude: globs(&source.ignore_paths, &mut notes),
+        hidden: source.enable_glob_dot,
+    };
+    files.exclude.extend(left_out);
+    if source.files.is_empty() {
+        match script::read(path) {
+            Scripts::Found(name, selection) => {
+                files.hidden |= selection.hidden;
+                notes.push(format!(
+                    "the files to check come from the `{name}` script in package.json"
+                ));
+                let place = format!("the `{name}` script");
+                let (include, left_out) =
+                    select(&selection.include, files.hidden, &place, &mut notes);
+                files.include = include;
+                files
+                    .exclude
+                    .extend(globs(&selection.exclude, &mut notes));
+                files.exclude.extend(left_out);
+            }
+            Scripts::Conflict(names) => notes.push(format!(
+                "tilde checks every file, because the scripts `{}` pass different files to cspell; set `include` under `[files]`",
+                names.join("`, `")
+            )),
+            Scripts::Unreadable(names) => notes.push(format!(
+                "tilde checks every file, because the files that the scripts `{}` pass to cspell could not be read; set `include` under `[files]`",
+                names.join("`, `")
+            )),
+            Scripts::Missing => notes.push(
+                "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
+                    .to_owned(),
+            ),
+        }
+    }
+
+    let config = Config {
+        languages,
+        require_accents: Accents::default(),
+        min_word_length: source
+            .min_word_length
+            .unwrap_or(Config::default().min_word_length),
+        use_dictionaries,
+        ignore_patterns,
+        words: source
+            .words
+            .into_iter()
+            .chain(source.ignore_words)
+            .collect(),
+        files,
+        dictionaries,
+        overrides,
+    };
+    let installable = config.installable_languages()?;
+    if !installable.is_empty() {
+        let names: Vec<_> = installable.iter().map(|language| language.name).collect();
+        notes.push(format!(
+            "run `tilde install` to download {}",
+            names.join(", ")
+        ));
+    }
+    let require_accents = match case_settings.last() {
+        _ if installable.is_empty() => Accents::default(),
+        Some(required) => Accents::All(*required),
+        None => {
+            let strict: Vec<String> = installable
+                .iter()
+                .map(|language| language.id)
+                .filter(|id| named_strict.contains(id))
+                .map(str::to_owned)
+                .collect();
+            if source.case_sensitive == Some(true) || strict.len() == installable.len() {
+                Accents::All(true)
+            } else if strict.is_empty() {
+                Accents::All(false)
+            } else {
+                Accents::Only(strict)
+            }
+        }
+    };
+    Ok((
+        Config {
+            require_accents,
+            ..config
+        },
+        notes,
+    ))
+}
+
+/// Translates the patterns that select files into what to include and what to leave out.
+fn select(
+    patterns: &[String],
+    hidden: bool,
+    place: &str,
+    notes: &mut Vec<String>,
+) -> (Vec<String>, Vec<String>) {
+    // Here `!` leaves files out, wherever they are.
+    let (left_out, selected): (Vec<_>, Vec<_>) = globs(patterns, notes)
         .into_iter()
         .partition(|glob| glob.starts_with('!'));
     let mut include: Vec<_> = selected.into_iter().map(rooted).collect();
-    if !source.enable_glob_dot {
+    if !hidden {
         for glob in include.iter().filter(|glob| names_hidden_path(glob)) {
             notes.push(format!(
                 "`{glob}` selects hidden files, which tilde checks only with `hidden = true` under `[files]`"
@@ -347,57 +453,50 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         }
     }
     let untranslated = |glob: &String| !glob.starts_with('!') && is_unsupported(glob);
-    if source.files.iter().any(untranslated) {
+    if patterns.iter().any(untranslated) {
         // The rest of the list alone would leave files unchecked.
         include.clear();
-        notes.push(
-            "tilde checks every file, because part of `files` is not supported; set `include` under `[files]`"
-                .to_owned(),
-        );
+        notes.push(format!(
+            "tilde checks every file, because part of {place} is not supported; set `include` under `[files]`"
+        ));
     }
-    let mut exclude = globs(&source.ignore_paths, &mut notes);
-    exclude.extend(left_out.iter().map(|glob| glob[1..].to_owned()));
-    if source.files.is_empty() {
-        notes.push(
-            "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
-                .to_owned(),
-        );
-    }
-
-    Ok((
-        Config {
-            languages,
-            min_word_length: source
-                .min_word_length
-                .unwrap_or(Config::default().min_word_length),
-            use_dictionaries,
-            ignore_patterns,
-            words: source
-                .words
-                .into_iter()
-                .chain(source.ignore_words)
-                .collect(),
-            files: Files {
-                include,
-                exclude,
-                hidden: source.enable_glob_dot,
-            },
-            dictionaries,
-            overrides,
-        },
-        notes,
-    ))
+    let left_out = left_out.iter().map(|glob| glob[1..].to_owned()).collect();
+    (include, left_out)
 }
 
-/// The name tilde gives to one of cspell's locales.
-fn language_name(locale: &str) -> Option<String> {
-    let locale = locale.trim().to_lowercase().replace('_', "-");
-    match locale.as_str() {
-        "" => None,
-        "en-us" => Some("en".to_owned()),
-        "es-es" => Some("es".to_owned()),
-        _ => Some(locale),
+/// Whether cspell's package for a language requires accents where a configuration names it.
+fn needs_accents(id: &str) -> bool {
+    matches!(id, "es" | "fr" | "pt-br")
+}
+
+fn add_language(languages: &mut Vec<String>, id: &str) {
+    if !languages.iter().any(|known| known == id) {
+        languages.push(id.to_owned());
     }
+}
+
+/// The language that a cspell dictionary like `es-es` covers, if `tilde install` has it.
+fn installable(name: &str) -> Option<&'static str> {
+    match language::find(name)? {
+        Known::Installable(language) => Some(language.id),
+        Known::BuiltIn(_) => None,
+    }
+}
+
+/// Separates the dictionaries that are languages in tilde from the others.
+fn split_languages(
+    names: Vec<String>,
+    is_custom: &impl Fn(&String) -> bool,
+) -> (Vec<&'static str>, Vec<String>) {
+    let mut languages = Vec::new();
+    let mut others = Vec::new();
+    for name in names {
+        match installable(&name) {
+            Some(id) if !is_custom(&name) => languages.push(id),
+            _ => others.push(name),
+        }
+    }
+    (languages, others)
 }
 
 fn translate_patterns(patterns: Vec<String>, notes: &mut Vec<String>) -> Vec<String> {
@@ -571,7 +670,7 @@ mod tests {
                 "languageSettings": [{"languageId": "markdown", "dictionaries": ["x"]}],
                 "overrides": [{
                     "filename": "es.json",
-                    "language": "en-GB,es,fr",
+                    "language": "en-GB,es,fr,de",
                     "ignoreRegExpList": ["/\"slug\": \"[a-z\\d-]+\"/g"],
                     "enabled": false
                 }]
@@ -586,22 +685,69 @@ mod tests {
             config.overrides[0].ignore_patterns,
             [r#""slug": "[a-z\d-]+""#]
         );
-        assert_eq!(config.overrides[0].use_dictionaries, ["en-gb"]);
+        assert_eq!(config.languages, ["en"]);
+        assert_eq!(
+            config.overrides[0].languages.as_deref().unwrap(),
+            ["en-gb", "es", "fr"]
+        );
         let place = "the override for `es.json`";
         assert_eq!(
-            notes[..notes.len() - 1],
+            notes[..notes.len() - 2],
             [
                 "setting `flagWords` was not carried over".to_owned(),
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),
-                format!("language `es` in {place} has no dictionary"),
-                format!("language `fr` in {place} has no dictionary"),
-                format!("{place} still accepts `en` words"),
+                format!("tilde does not have the language `de` in {place}"),
                 "named pattern `urls` was not carried over".to_owned(),
             ]
         );
-        assert!(notes.last().unwrap().contains("`include`"));
+        assert!(notes[notes.len() - 2].contains("`include`"));
+        assert_eq!(
+            notes.last().unwrap(),
+            "run `tilde install` to download Spanish, French"
+        );
+    }
+
+    #[test]
+    fn takes_file_patterns_from_the_cspell_script() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cspell.json");
+        std::fs::write(
+            temp.path().join("package.json"),
+            r#"{"scripts": {"spell": "cspell --dot \"**/*.{md,mdx}\" --exclude dist"}}"#,
+        )
+        .unwrap();
+        std::fs::write(&path, r#"{"ignorePaths": ["old"]}"#).unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert_eq!(config.files.include, ["**/*.md", "**/*.mdx"]);
+        assert_eq!(config.files.exclude, ["old", "dist"]);
+        assert!(config.files.hidden);
+        assert_eq!(
+            notes,
+            ["the files to check come from the `spell` script in package.json"]
+        );
+
+        // Part of a selection would leave files unchecked.
+        std::fs::write(
+            temp.path().join("package.json"),
+            r#"{"scripts": {"spell": "cspell '*.md' 'src/!(*.test).ts' '.github/*.yml' '!old'"}}"#,
+        )
+        .unwrap();
+        std::fs::write(&path, "{}").unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert!(config.files.include.is_empty());
+        assert_eq!(config.files.exclude, ["/old"]);
+        assert_eq!(notes.len(), 4);
+        assert!(notes[1].contains("is not supported"));
+        assert!(notes[2].contains("`hidden = true`"));
+        assert!(notes[3].contains("part of the `spell` script"));
+
+        // `files` in the configuration wins.
+        std::fs::write(&path, r#"{"files": ["docs/**"]}"#).unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert_eq!(config.files.include, ["/docs/**"]);
+        assert!(notes.is_empty());
     }
 
     fn import_text(text: &str) -> (Config, Vec<String>) {
@@ -708,7 +854,7 @@ mod tests {
 
     #[test]
     fn carries_over_whether_spanish_needs_its_accents() {
-        let require_accents = |settings: &str| {
+        let accents = |settings: &str| {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("cspell.config.yaml");
             std::fs::write(
@@ -716,8 +862,11 @@ mod tests {
                 format!("import: '@cspell/dict-es-es/cspell-ext.json'\n{settings}\n"),
             )
             .unwrap();
-            import(&path).unwrap().0.dictionaries[0].require_accents
+            let config = import(&path).unwrap().0;
+            assert_eq!(config.languages, ["en", "es"]);
+            config.require_accents
         };
+        let require_accents = |settings: &str| accents(settings).required("es");
         assert!(!require_accents("language: en"));
         assert!(require_accents("language: en,es"));
         assert!(require_accents("language: en\ncaseSensitive: true"));
@@ -733,5 +882,70 @@ mod tests {
         assert!(!require_accents(
             "language: en,es\nlanguageSettings: [{languageId: '*', locale: 'es,fr', caseSensitive: false}]"
         ));
+        // French named in an override needs its accents, and Spanish still does not.
+        assert_eq!(
+            accents("language: en\noverrides: [{filename: 'fr/**', language: fr}]"),
+            Accents::Only(vec!["fr".to_owned()])
+        );
+    }
+
+    #[test]
+    fn requires_accents_only_in_the_languages_that_cspell_did() {
+        let text = |language| {
+            format!(
+                "files: ['**']\nlanguage: {language}\noverrides: [{{filename: 'fr/**', language: fr}}]\n"
+            )
+        };
+        let (config, notes) = import_text(&text("en,it"));
+        assert_eq!(config.require_accents, Accents::Only(vec!["fr".to_owned()]));
+        assert_eq!(notes, ["run `tilde install` to download Italian, French"]);
+        let written = toml::to_string(&config).unwrap();
+        assert!(written.contains("require-accents = [\"fr\"]"));
+        let (config, _) = import_text(&text("en"));
+        assert_eq!(config.require_accents, Accents::default());
+        let (config, _) = import_text("files: ['**']\nlanguage: en,it\n");
+        assert_eq!(config.require_accents, Accents::All(false));
+    }
+
+    #[test]
+    fn a_script_that_cannot_be_read_checks_every_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cspell.json");
+        std::fs::write(
+            temp.path().join("package.json"),
+            r#"{"scripts": {"spell": "cspell '**/*.md'", "spell:all": "cspell $FILES"}}"#,
+        )
+        .unwrap();
+        std::fs::write(&path, "{}").unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert!(config.files.include.is_empty());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("`spell:all`"));
+    }
+
+    #[test]
+    fn an_imported_language_may_be_for_some_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cspell.json");
+        std::fs::write(
+            &path,
+            r#"{
+                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-de-de"],
+                "overrides": [
+                    {"filename": "fr/**", "dictionaries": ["fr-fr", "python"]},
+                    {"filename": "b/**", "language": "en"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert_eq!(config.languages, ["en"]);
+        assert_eq!(
+            config.overrides[0].languages.as_deref().unwrap(),
+            ["en", "fr"]
+        );
+        assert_eq!(config.overrides[0].use_dictionaries, ["python"]);
+        assert_eq!(config.overrides[1].languages.as_deref().unwrap(), ["en"]);
+        assert_eq!(notes[0], "import `@cspell/dict-de-de` was not followed");
     }
 }

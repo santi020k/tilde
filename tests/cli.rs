@@ -150,3 +150,146 @@ fn problems_that_prevent_a_check_exit_with_two() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("wrods"));
 }
+
+/// Runs tilde with its own directory for languages and a registry for downloads.
+fn tilde_with(directory: &Path, cache: &Path, registry: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tilde"))
+        .current_dir(directory)
+        .env("TILDE_CACHE_DIR", cache)
+        .env("TILDE_NPM_REGISTRY", registry)
+        .env("NO_PROXY", "127.0.0.1")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn installed_languages_apply_where_they_are_named() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let check = |path: &str| tilde_with(temp.path(), cache.path(), "", &["check", path]);
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[[overrides]]\nfiles = [\"es/\"]\nlanguages = [\"es\"]\n",
+    );
+    write(temp.path(), "es/a.md", "código\n");
+    write(temp.path(), "es/b.md", "thorough\n");
+    write(temp.path(), "a.md", "código\n");
+
+    let missing = check(".");
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Spanish; run `tilde install`"));
+
+    write(temp.path(), "words.txt", "código\n");
+    let store = cache.path().join("languages/1");
+    std::fs::create_dir_all(&store).unwrap();
+    for name in ["es-3.0.10.fst", "es-3.0.10-unaccented.fst"] {
+        let output = store.join(name);
+        let compiled = tilde(
+            temp.path(),
+            &[
+                "compile-dictionary",
+                "--output",
+                output.to_str().unwrap(),
+                "words.txt",
+            ],
+        );
+        assert!(compiled.status.success());
+    }
+    assert_eq!(check("es/a.md").status.code(), Some(0));
+    assert_eq!(check("es/b.md").status.code(), Some(1));
+    assert_eq!(check("a.md").status.code(), Some(1));
+
+    std::fs::write(store.join("es-3.0.10.fst"), "broken").unwrap();
+    let broken = check("es/a.md");
+    assert_eq!(broken.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&broken.stderr).contains("run `tilde install` to replace it"));
+    // Installing again replaces the broken file, which needs the registry.
+    let repaired = tilde_with(
+        temp.path(),
+        cache.path(),
+        "http://127.0.0.1:9",
+        &["install"],
+    );
+    assert_eq!(repaired.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&repaired.stderr).contains("could not download"));
+}
+
+#[test]
+fn a_download_with_the_wrong_checksum_changes_nothing() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let registry = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nwrong")
+            .unwrap();
+        String::from_utf8(request).unwrap()
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let output = tilde_with(temp.path(), cache.path(), &registry, &["add", "es"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("checksum does not match"));
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .starts_with("GET /@cspell/dict-es-es/-/dict-es-es-3.0.10.tgz ")
+    );
+    assert!(!temp.path().join("tilde.toml").exists());
+    assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn adding_a_language_keeps_the_rest_of_the_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write(temp.path(), "tilde.toml", "# Ours\nwords = [\"qwxzy\"]\n");
+    let output = tilde_with(temp.path(), cache.path(), "", &["add", "en-gb"]);
+    assert!(output.status.success());
+    let text = std::fs::read_to_string(temp.path().join("tilde.toml")).unwrap();
+    assert!(text.starts_with("# Ours\nwords = [\"qwxzy\"]\n"));
+    assert!(text.contains("languages = [\"en\", \"en-gb\"]"));
+    // Nothing is left beside it.
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+}
+
+#[test]
+#[ignore = "downloads every language from the npm registry"]
+fn installs_every_language() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| tilde_with(temp.path(), cache.path(), "", args);
+    // tilde: disable
+    for (language, text) in [
+        ("ca", "Aquesta col·lecció d'imatges és intel·ligent."),
+        (
+            "es",
+            "El usuario añade un idioma y comprueba la configuración.",
+        ),
+        (
+            "fr",
+            "Lorsqu'un utilisateur télécharge l'outil, jusqu'à aujourd'hui.",
+        ),
+        ("it", "Dell'acqua, quest'anno, perché la città è più bella."),
+        ("pt", "O utilizador descarrega o dicionário e as ações."),
+        ("pt-br", "O usuário baixa o dicionário e as ações."),
+    ] {
+        // tilde: enable
+        write(temp.path(), "tilde.toml", "languages = []\n");
+        let added = run(&["add", language]);
+        assert!(added.status.success(), "{added:?}");
+        write(temp.path(), "a.txt", text);
+        let checked = run(&["check"]);
+        assert!(checked.status.success(), "{language}: {checked:?}");
+    }
+}

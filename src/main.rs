@@ -4,8 +4,10 @@ mod check;
 mod config;
 mod dictionary;
 mod import;
+mod language;
 mod output;
 mod run;
+mod script;
 mod suggest;
 mod tokenize;
 mod trie;
@@ -18,6 +20,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
 use crate::config::{Config, Rules};
+use crate::language::{Known, Store};
 use crate::output::Format;
 
 #[derive(Parser)]
@@ -41,6 +44,20 @@ enum Command {
         #[command(flatten)]
         target: Target,
     },
+    /// Install languages and add them to tilde.toml
+    Add {
+        /// Languages like `es` or `pt-br`. `tilde languages` lists them
+        #[arg(required = true)]
+        languages: Vec<String>,
+    },
+    /// Download the languages that tilde.toml names
+    Install {
+        /// Use this configuration instead of the nearest tilde.toml
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// List the languages tilde can check
+    Languages,
     /// Write tilde.toml from a cspell configuration
     Import {
         /// The cspell configuration
@@ -125,6 +142,37 @@ fn execute(command: Command) -> Result<ExitCode> {
             return Ok(ExitCode::from(u8::from(report.total() > 0)));
         }
         Command::Words { target } => output::write_words(&target.run()?.1, &mut output)?,
+        Command::Add { languages } => add(&languages)?,
+        Command::Install { config } => {
+            let directory =
+                std::env::current_dir().context("could not read the current directory")?;
+            let config = config
+                .or_else(|| Config::find(&directory))
+                .map_or_else(|| Ok(Config::default()), |path| Config::read(&path))?;
+            let languages = config.installable_languages()?;
+            if languages.is_empty() {
+                eprintln!("nothing to install; `tilde add` adds a language");
+            }
+            install(&languages)?;
+        }
+        Command::Languages => {
+            for (id, name) in language::BUILT_IN {
+                writeln!(output, "{id:<6} {name:<22} built in")?;
+            }
+            let store = Store::open()?;
+            for language in language::LANGUAGES {
+                let state = if store.is_usable(language) {
+                    "installed"
+                } else {
+                    "not installed"
+                };
+                writeln!(
+                    output,
+                    "{:<6} {:<22} {state:<14} {}",
+                    language.id, language.name, language.license
+                )?;
+            }
+        }
         Command::Import { source, stdout } => {
             let (config, notes) = import::import(&source)?;
             let text = toml::to_string_pretty(&config)?;
@@ -159,4 +207,63 @@ fn execute(command: Command) -> Result<ExitCode> {
     }
     output.flush()?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Installs first, so a failed download leaves `tilde.toml` as it was.
+fn add(names: &[String]) -> Result<()> {
+    let directory = std::env::current_dir().context("could not read the current directory")?;
+    let known: Vec<Known> = names
+        .iter()
+        .map(|name| language::require(name))
+        .collect::<Result<_>>()?;
+    let path = Config::find(&directory).unwrap_or_else(|| directory.join(config::FILE_NAMES[0]));
+    let ids: Vec<_> = known.iter().map(|language| language.id()).collect();
+    let edit = || -> Result<(String, String)> {
+        let before = if path.exists() {
+            Config::read(&path)?;
+            std::fs::read_to_string(&path)?
+        } else {
+            String::new()
+        };
+        let after = config::add_languages(&before, &ids)
+            .with_context(|| format!("could not edit {}", path.display()))?;
+        Ok((before, after))
+    };
+    // A configuration that cannot be edited is worth no download.
+    edit()?;
+    let installable: Vec<_> = known
+        .iter()
+        .filter_map(|language| match language {
+            Known::Installable(language) => Some(*language),
+            Known::BuiltIn(_) => None,
+        })
+        .collect();
+    install(&installable)?;
+    // The file may have changed during the download.
+    let (before, after) = edit()?;
+    if after == before {
+        eprintln!("{} already names {}", path.display(), ids.join(", "));
+    } else {
+        config::write(&path, &after)?;
+        eprintln!("added {} to {}", ids.join(", "), path.display());
+    }
+    Ok(())
+}
+
+fn install(languages: &[&language::Language]) -> Result<()> {
+    if languages.is_empty() {
+        return Ok(());
+    }
+    let store = Store::open()?;
+    for language in languages {
+        if store.is_usable(language) {
+            eprintln!("{} is already installed", language.name);
+        } else {
+            store
+                .install(language)
+                .with_context(|| format!("could not install {}", language.name))?;
+            eprintln!("installed {} ({})", language.name, language.license);
+        }
+    }
+    Ok(())
 }

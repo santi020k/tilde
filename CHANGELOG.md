@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- Check Catalan, French, Italian, Portuguese, and Spanish. `tilde add es` installs a language and adds
+  it to `tilde.toml`, `tilde install` installs the languages that `tilde.toml` names, and
+  `tilde languages` lists them. `tilde check` never uses the network.
+- Set `languages` in an override to replace the main list in its files.
+- Set `require-accents = false` to accept words of installed languages without their accents, or
+  list the languages that need them, like `require-accents = ["fr"]`.
+- `tilde import` sets up these languages, and the languages of each override, instead of pointing to
+  packages in `node_modules`. Run `tilde install` after it.
+- Suggest words with the accents of these languages, and read Catalan words like `col·lecció` whole.
+- `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
+  and `--exclude` options. It says so when scripts disagree or cannot be read.
+
 ## 0.2.1
 
 - Publish the binaries of 0.2.0, whose release stopped before it published any. All of the changes
