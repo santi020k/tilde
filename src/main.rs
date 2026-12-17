@@ -161,7 +161,7 @@ fn execute(command: Command) -> Result<ExitCode> {
             }
             let store = Store::open()?;
             for language in language::LANGUAGES {
-                let state = if store.has(language) {
+                let state = if store.is_usable(language) {
                     "installed"
                 } else {
                     "not installed"
@@ -217,15 +217,20 @@ fn add(names: &[String]) -> Result<()> {
         .map(|name| language::require(name))
         .collect::<Result<_>>()?;
     let path = Config::find(&directory).unwrap_or_else(|| directory.join(config::FILE_NAMES[0]));
-    let before = if path.exists() {
-        Config::read(&path)?;
-        std::fs::read_to_string(&path)?
-    } else {
-        String::new()
-    };
     let ids: Vec<_> = known.iter().map(|language| language.id()).collect();
-    let after = config::add_languages(&before, &ids)
-        .with_context(|| format!("could not edit {}", path.display()))?;
+    let edit = || -> Result<(String, String)> {
+        let before = if path.exists() {
+            Config::read(&path)?;
+            std::fs::read_to_string(&path)?
+        } else {
+            String::new()
+        };
+        let after = config::add_languages(&before, &ids)
+            .with_context(|| format!("could not edit {}", path.display()))?;
+        Ok((before, after))
+    };
+    // A configuration that cannot be edited is worth no download.
+    edit()?;
     let installable: Vec<_> = known
         .iter()
         .filter_map(|language| match language {
@@ -234,11 +239,12 @@ fn add(names: &[String]) -> Result<()> {
         })
         .collect();
     install(&installable)?;
+    // The file may have changed during the download.
+    let (before, after) = edit()?;
     if after == before {
         eprintln!("{} already names {}", path.display(), ids.join(", "));
     } else {
-        std::fs::write(&path, after)
-            .with_context(|| format!("could not write {}", path.display()))?;
+        config::write(&path, &after)?;
         eprintln!("added {} to {}", ids.join(", "), path.display());
     }
     Ok(())
@@ -250,7 +256,7 @@ fn install(languages: &[&language::Language]) -> Result<()> {
     }
     let store = Store::open()?;
     for language in languages {
-        if store.has(language) {
+        if store.is_usable(language) {
             eprintln!("{} is already installed", language.name);
         } else {
             store

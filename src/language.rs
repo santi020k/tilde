@@ -394,6 +394,14 @@ impl Store {
         self.path(language).is_file()
     }
 
+    /// Whether a language is installed and its file is whole.
+    pub fn is_usable(&self, language: &Language) -> bool {
+        std::fs::read(self.path(language))
+            .ok()
+            .and_then(|bytes| fst::Set::new(bytes).ok())
+            .is_some_and(|words| words.as_fst().verify().is_ok())
+    }
+
     pub fn load(&self, language: &Language, require_accents: bool) -> Result<Dictionary> {
         let path = self.path(language);
         std::fs::read(&path)
@@ -401,7 +409,7 @@ impl Store {
             .and_then(|bytes| Dictionary::compiled(bytes, require_accents))
             .with_context(|| {
                 format!(
-                    "could not read {}; delete it and run `tilde install`",
+                    "could not read {}; run `tilde install` to replace it",
                     path.display()
                 )
             })
@@ -476,8 +484,8 @@ fn unpack(archive: &[u8], file: &str) -> Result<Vec<u8>> {
     bail!("the package has no {file}")
 }
 
-/// Another process may be reading or installing the same language, so the file appears whole.
-fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+/// Another process may be reading or writing the same file, so it changes all at once.
+pub fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     let partial = path.with_extension(format!("{}.partial", std::process::id()));
     std::fs::write(&partial, bytes)
         .and_then(|()| std::fs::rename(&partial, path))

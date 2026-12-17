@@ -202,7 +202,16 @@ fn installed_languages_apply_where_they_are_named() {
     std::fs::write(store.join("es-3.0.10.fst"), "broken").unwrap();
     let broken = check("es/a.md");
     assert_eq!(broken.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&broken.stderr).contains("delete it and run `tilde install`"));
+    assert!(String::from_utf8_lossy(&broken.stderr).contains("run `tilde install` to replace it"));
+    // Installing again replaces the broken file, which needs the registry.
+    let repaired = tilde_with(
+        temp.path(),
+        cache.path(),
+        "http://127.0.0.1:9",
+        &["install"],
+    );
+    assert_eq!(repaired.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&repaired.stderr).contains("could not download"));
 }
 
 #[test]
@@ -236,6 +245,20 @@ fn a_download_with_the_wrong_checksum_changes_nothing() {
     );
     assert!(!temp.path().join("tilde.toml").exists());
     assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn adding_a_language_keeps_the_rest_of_the_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    write(temp.path(), "tilde.toml", "# Ours\nwords = [\"qwxzy\"]\n");
+    let output = tilde_with(temp.path(), cache.path(), "", &["add", "en-gb"]);
+    assert!(output.status.success());
+    let text = std::fs::read_to_string(temp.path().join("tilde.toml")).unwrap();
+    assert!(text.starts_with("# Ours\nwords = [\"qwxzy\"]\n"));
+    assert!(text.contains("languages = [\"en\", \"en-gb\"]"));
+    // Nothing is left beside it.
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
 }
 
 #[test]
