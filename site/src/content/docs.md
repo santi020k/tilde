@@ -2,12 +2,6 @@ tilde checks source code and documentation on its own, in CI, before a commit, o
 
 ## Install
 
-With [Homebrew](https://brew.sh), on macOS or Linux:
-
-```sh
-brew install santi020k/tap/tilde
-```
-
 In a JavaScript project, add it to the development dependencies, so that everyone on the project and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
 
 ```sh
@@ -28,13 +22,15 @@ In PowerShell on Windows, it puts it in `%LOCALAPPDATA%\Programs\tilde` and adds
 irm https://tilde.santi020k.com/install.ps1 | iex
 ```
 
-Both install the latest release. To install a version, pass it to the script, like `sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set `TILDE_INSTALL_DIR` to use another directory.
+Both install the latest release. To install a version, pass it to the script, like `sh -s -- v0.6.0`, or set `$env:TILDE_VERSION = "v0.6.0"` before PowerShell runs it. Set `TILDE_INSTALL_DIR` to use another directory.
 
-With Rust 1.85 or later:
+With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate has the name `tilde`. It installs the `tilde` command:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
+cargo install tilde-cli --locked
 ```
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like `tilde-cli@0.6.0`.
 
 ## Commands
 
@@ -233,7 +229,7 @@ In GitHub Actions, the tilde action installs a release, checks its SHA-256 check
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: santi020k/tilde@v0.5.0
+- uses: santi020k/tilde@v0.6.0
 ```
 
 | Input               | Default                 | What it does                                            |
@@ -246,7 +242,7 @@ In GitHub Actions, the tilde action installs a release, checks its SHA-256 check
 Its output `version` is the version it installed. Elsewhere, install tilde and run the same commands:
 
 ```sh
-curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
+curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
 tilde install    # does nothing when tilde.toml names only built-in languages
 tilde check
 ```
@@ -270,7 +266,7 @@ With [pre-commit](https://pre-commit.com), the `tilde` hook builds tilde with Ca
 ```yaml
 repos:
   - repo: https://github.com/santi020k/tilde
-    rev: v0.5.0
+    rev: v0.6.0
     hooks:
       - id: tilde
 ```
@@ -294,7 +290,7 @@ The task declares no `inputs`, so Quality runs it every time instead of reusing 
 In GitHub Actions, the tilde action with empty `args` installs tilde and its languages before Quality runs:
 
 ```yaml
-- uses: santi020k/tilde@v0.5.0
+- uses: santi020k/tilde@v0.6.0
   with:
     args: ""
 ```
@@ -325,7 +321,7 @@ The summary comes last:
 
 Later versions may add fields and rules, so ignore the ones you do not know. `version` changes only when a field changes meaning or goes away.
 
-`tilde install` downloads the languages that `tilde.toml` names and does nothing when there are none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the version, like `tilde 0.5.0`.
+`tilde install` downloads the languages that `tilde.toml` names and does nothing when there are none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the version, like `tilde 0.6.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 

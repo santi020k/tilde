@@ -13,12 +13,6 @@ configuration, comments, commands, and JSON report are stable: see [Stability](#
 
 ## Install
 
-With [Homebrew](https://brew.sh), on macOS or Linux:
-
-```sh
-brew install santi020k/tap/tilde
-```
-
 In a JavaScript project, add it to the development dependencies, so that everyone on the project
 and CI run the same version, and run it from a script, like `"spell": "tilde check"`:
 
@@ -44,14 +38,19 @@ irm https://tilde.santi020k.com/install.ps1 | iex
 ```
 
 Both install the latest release. To install a version, pass it to the script, like
-`sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set
+`sh -s -- v0.6.0`, or set `$env:TILDE_VERSION = "v0.6.0"` before PowerShell runs it. Set
 `TILDE_INSTALL_DIR` to use another directory.
 
-With Rust 1.85 or later:
+With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate
+has the name `tilde`. It installs the `tilde` command:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
+cargo install tilde-cli --locked
 ```
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub
+release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like
+`tilde-cli@0.6.0`.
 
 ## Use
 
@@ -252,7 +251,7 @@ finds words on:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: santi020k/tilde@v0.5.0
+- uses: santi020k/tilde@v0.6.0
 ```
 
 | Input               | Default                 | What it does                                            |
@@ -266,7 +265,7 @@ Its output `version` is the version it installed. Elsewhere, install tilde and r
 commands:
 
 ```sh
-curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.5.0
+curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
 tilde install    # does nothing when tilde.toml names only built-in languages
 tilde check
 ```
@@ -293,7 +292,7 @@ and `tilde-system` runs the one already installed:
 ```yaml
 repos:
   - repo: https://github.com/santi020k/tilde
-    rev: v0.5.0
+    rev: v0.6.0
     hooks:
       - id: tilde
 ```
@@ -340,7 +339,7 @@ In GitHub Actions, the tilde action with empty `args` installs tilde and its lan
 Quality runs:
 
 ```yaml
-- uses: santi020k/tilde@v0.5.0
+- uses: santi020k/tilde@v0.6.0
   with:
     args: ""
 ```
@@ -385,7 +384,7 @@ when a field changes meaning or goes away.
 `tilde install` downloads the languages that `tilde.toml` names and does nothing when there are
 none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or
 `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the
-version, like `tilde 0.5.0`.
+version, like `tilde 0.6.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 
@@ -421,24 +420,25 @@ A pull request that changes what users get adds a change file with `pnpm changes
 [.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
 opens or updates a pull request named `chore: release tilde`, which raises the version from the
 pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
-request builds and tests tilde for every platform, and installs it from its npm packages and its
-Homebrew formula. Then it publishes `@santi020k/tilde` and a package for each binary to npm, the
-GitHub release with the version's changelog section as its notes, and the formula to
-[santi020k/homebrew-tap](https://github.com/santi020k/homebrew-tap). npm comes first, so a run that
-stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm gets only the
-packages it does not have yet. A pull request that changes the installers, the npm packages, or the
-formula runs the same tests without publishing.
+request builds and tests tilde for every platform, and installs it from its npm packages. Then it
+publishes `@santi020k/tilde` and a package for each binary to npm, `tilde-cli` to crates.io, and
+the GitHub release with the version's changelog section as its notes. npm and crates.io come first,
+so a run that stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm and
+crates.io get only what they do not have yet. A pull request that changes the installers or the npm
+packages runs the same tests without publishing, and CI builds the crate from its packaged files on
+every pull request.
 
 `pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
 `Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
 site. `pnpm check:versions` checks that they agree, and CI runs it on every pull request.
 
-### Setting up npm and Homebrew
+### Setting up npm
 
 npm publishes through trusted publishing, so no npm token is stored. It cannot create a package,
 so before the first release on npm each package gets a `0.0.0` placeholder by hand, and
-`release.yml` as its trusted publisher. Do it right before the release pull request merges, because
-npm drops a trusted publisher that has not published within 2 days:
+`release.yml` as its trusted publisher, in the `npm` environment, which deploys from `main` only.
+Do it right before the release pull request merges, because npm drops a trusted publisher that has
+not published within 2 days:
 
 ```sh
 for package in tilde tilde-darwin-arm64 tilde-darwin-x64 tilde-linux-arm64-gnu tilde-linux-x64-gnu tilde-win32-x64; do
@@ -453,6 +453,29 @@ done
 After the release, deprecate each placeholder with
 `npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
 
-The formula is pushed with `HOMEBREW_TAP_TOKEN`, a token that can write the contents of
-santi020k/homebrew-tap, in the `homebrew-tap` environment, which Doppler can sync like the site's
-credentials. Let the `npm` and `homebrew-tap` environments deploy from `main` only.
+### Setting up crates.io
+
+crates.io publishes through trusted publishing too, so no crates.io token is stored. It cannot
+create a crate either, so before the first release on crates.io, `tilde-cli` gets a `0.0.0`
+placeholder by hand, with a token from `cargo login`:
+
+```sh
+directory=$(mktemp -d)
+mkdir "$directory/src"
+touch "$directory/src/lib.rs"
+cat > "$directory/Cargo.toml" <<'TOML'
+[package]
+name = "tilde-cli"
+version = "0.0.0"
+edition = "2024"
+description = "A placeholder. Install a later version of tilde-cli."
+license = "MIT"
+repository = "https://github.com/santi020k/tilde"
+TOML
+(cd "$directory" && cargo publish)
+```
+
+Then, in the crate's settings on crates.io, add a trusted publisher for GitHub with the repository
+`santi020k/tilde`, the workflow `release.yml`, and the environment `crates-io`. Add that
+environment to the repository, deploying from `main` only, like `npm`. After the release, yank the
+placeholder with `cargo yank --version 0.0.0 tilde-cli`.

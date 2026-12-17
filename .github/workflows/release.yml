@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: [Cargo.toml]
   workflow_dispatch:
-  # Builds and installs every package, from npm and Homebrew too, without publishing it.
+  # Builds and installs every package, from npm too, without publishing it.
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -14,7 +14,6 @@ on:
       - install.ps1
       - npm/**
       - scripts/npm-packages.mjs
-      - scripts/homebrew-formula.mjs
 
 permissions:
   contents: read
@@ -161,7 +160,7 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: tilde-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
 
@@ -179,6 +178,7 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          pattern: tilde-*
           path: dist
           merge-multiple: true
       - name: Pack @santi020k/tilde and a package for each binary
@@ -243,59 +243,14 @@ jobs:
           $output = npm exec --no -- tilde --version
           if ($output -ne "tilde $($env:TAG.Substring(1))") { throw "tilde --version printed $output" }
 
-  homebrew-test:
-    name: Install with Homebrew
-    needs: [prepare, build]
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      HOMEBREW_NO_ANALYTICS: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          path: dist
-          merge-multiple: true
-      # The release does not exist yet, so this formula downloads the archives from this machine.
-      - name: Install and test the formula
-        run: |
-          brew tap-new --no-git tilde/check
-          tap="$(brew --repository tilde/check)"
-          node scripts/homebrew-formula.mjs dist "file://$PWD/dist" > "$tap/Formula/tilde.rb"
-          brew install --formula tilde/check/tilde
-          brew test tilde/check/tilde
-          brew uninstall --formula tilde/check/tilde
-      # It replaces the test formula in the tap: brew style reads the tap's formulae too, and two
-      # Tilde classes would define install twice.
-      - name: Check the formula that the release publishes
-        run: |
-          node scripts/homebrew-formula.mjs dist > tilde.rb
-          cp tilde.rb "$(brew --repository tilde/check)/Formula/tilde.rb"
-          brew style tilde/check/tilde
-          # Homebrew 7 loads a formula from another tap only once it is trusted.
-          if brew trust --help > /dev/null 2>&1; then brew trust --formula tilde/check/tilde; fi
-          brew audit --strict --formula tilde/check/tilde
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: homebrew
-          path: tilde.rb
-          if-no-files-found: error
-
   # npm comes before the GitHub release: a run that stops here publishes no release, and running it
   # again publishes only what npm does not have.
   npm-publish:
     name: Publish to npm
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, npm, npm-test, homebrew-test]
+    needs: [prepare, npm, npm-test]
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: npm
       url: https://www.npmjs.com/package/@santi020k/tilde
@@ -343,9 +298,12 @@ jobs:
       - name: Install the published package
         run: |
           version=${TAG#v}
-          # The registry can take a moment to serve a new version.
-          for _ in $(seq 1 12); do
-            if output=$(npm exec --yes --package "@santi020k/tilde@$version" -- tilde --version); then
+          # npm takes a few minutes to process a new version: the placeholders took about three. A
+          # try before the binaries are served can leave an install without one in npx's cache, so
+          # each try starts with an empty cache and fresh metadata.
+          for _ in $(seq 1 60); do
+            rm -rf "$(npm config get cache)/_npx"
+            if output=$(npm exec --yes --prefer-online --package "@santi020k/tilde@$version" -- tilde --version); then
               test "$output" = "tilde $version"
               exit 0
             fi
@@ -354,10 +312,63 @@ jobs:
           echo "::error::npm does not install @santi020k/tilde@$version."
           exit 1
 
+  # Like npm, crates.io comes before the GitHub release, and running it again skips a version that
+  # crates.io already has. `cargo publish` builds the packaged crate before it uploads it.
+  crates-publish:
+    name: Publish to crates.io
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/tilde-cli
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@2f23094580934550665656a20a304b836fc9c39b # 1.85.0
+      - id: crates
+        name: Check whether crates.io has the version
+        run: |
+          version=${TAG#v}
+          # crates.io refuses a client that does not name itself.
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -A "tilde-release (github.com/$GITHUB_REPOSITORY)" \
+            "https://crates.io/api/v1/crates/tilde-cli/$version")
+          case "$status" in
+            200)
+              echo "tilde-cli $version is already on crates.io."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::Could not check whether crates.io has tilde-cli $version (HTTP $status)."
+              exit 1
+              ;;
+          esac
+      # crates.io trusted publishing (OIDC) gives a token that lasts for this job; none is stored.
+      - id: auth
+        if: steps.crates.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish tilde-cli
+        if: steps.crates.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          cargo publish --locked || {
+            echo "::error::Could not publish tilde-cli. crates.io needs the crate and a trusted publisher first. See Releasing in README.md."
+            exit 1
+          }
+
   publish:
     name: Publish
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build, npm-publish]
+    needs: [prepare, build, npm-publish, crates-publish]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
@@ -368,6 +379,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          pattern: tilde-*
           path: dist
           merge-multiple: true
       - name: Create the release
@@ -382,48 +394,3 @@ jobs:
           # Creates the tag on the commit that raised the version.
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --notes-file notes.md --prerelease="$prerelease"
-
-  homebrew:
-    name: Publish to Homebrew
-    if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, homebrew-test, publish]
-    runs-on: macos-15
-    timeout-minutes: 15
-    environment:
-      name: homebrew-tap
-      url: https://github.com/santi020k/homebrew-tap/blob/main/Formula/tilde.rb
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      HOMEBREW_NO_ANALYTICS: "1"
-      VERSION: ${{ needs.prepare.outputs.tag }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: homebrew
-          path: formula
-      - name: Install the formula from the release
-        run: |
-          brew tap santi020k/tap
-          cp formula/tilde.rb "$(brew --repository santi020k/tap)/Formula/tilde.rb"
-          brew install --formula santi020k/tap/tilde
-          brew test santi020k/tap/tilde
-      - name: Update santi020k/homebrew-tap
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          : "${HOMEBREW_TAP_TOKEN:?Set HOMEBREW_TAP_TOKEN, a token that can push to santi020k/homebrew-tap, for the homebrew-tap environment}"
-          tap="$RUNNER_TEMP/homebrew-tap"
-          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/santi020k/homebrew-tap.git" "$tap"
-          mkdir -p "$tap/Formula"
-          cp formula/tilde.rb "$tap/Formula/tilde.rb"
-          cd "$tap"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/tilde.rb
-          if git diff --cached --quiet; then
-            echo "The tap already has tilde ${VERSION#v}."
-            exit 0
-          fi
-          git commit -m "chore: update tilde to ${VERSION#v}"
-          git push

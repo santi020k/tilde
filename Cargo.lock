@@ -772,8 +772,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "tilde"
-version = "0.5.0"
+name = "tilde-cli"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
