@@ -32,6 +32,10 @@ jobs:
       - name: Install every language from the npm registry
         run: cargo test --release --locked -- --ignored
       - run: cargo run --locked -- check --format github
+      # Builds the crate from the files that crates.io would get, so a file missing from `include`
+      # shows up before a release.
+      - name: Package the crate for crates.io
+        run: cargo package --locked
 
   windows:
     name: Test on Windows

@@ -1,15 +1,29 @@
+# On crates.io tilde is `tilde-cli`, because another crate has the name `tilde`. The command is still
+# `tilde`.
 [package]
-name = "tilde"
+name = "tilde-cli"
 version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A fast spell checker for source code and documentation"
 license = "MIT"
 repository = "https://github.com/santi020k/tilde"
+homepage = "https://tilde.santi020k.com"
 readme = "README.md"
-publish = false
-keywords = ["spelling", "spellcheck", "lint", "ci"]
+keywords = ["spelling", "spellcheck", "cspell", "lint", "ci"]
 categories = ["command-line-utilities", "development-tools"]
+# The crate needs only what builds tilde: the dictionaries are compiled into the binary.
+include = ["/src/**/*.rs", "/dictionaries/*.fst", "/LICENSE", "/README.md", "/THIRD_PARTY.md"]
+
+# `cargo binstall tilde-cli` downloads the binary that the GitHub release has for its platform.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/tilde-{ target }.tar.gz"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+
+[[bin]]
+name = "tilde"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0"

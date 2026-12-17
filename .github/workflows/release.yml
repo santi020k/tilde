@@ -309,10 +309,63 @@ jobs:
           echo "::error::npm does not install @santi020k/tilde@$version."
           exit 1
 
+  # Like npm, crates.io comes before the GitHub release, and running it again skips a version that
+  # crates.io already has. `cargo publish` builds the packaged crate before it uploads it.
+  crates-publish:
+    name: Publish to crates.io
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/tilde-cli
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@2f23094580934550665656a20a304b836fc9c39b # 1.85.0
+      - id: crates
+        name: Check whether crates.io has the version
+        run: |
+          version=${TAG#v}
+          # crates.io refuses a client that does not name itself.
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -A "tilde-release (github.com/$GITHUB_REPOSITORY)" \
+            "https://crates.io/api/v1/crates/tilde-cli/$version")
+          case "$status" in
+            200)
+              echo "tilde-cli $version is already on crates.io."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::Could not check whether crates.io has tilde-cli $version (HTTP $status)."
+              exit 1
+              ;;
+          esac
+      # crates.io trusted publishing (OIDC) gives a token that lasts for this job; none is stored.
+      - id: auth
+        if: steps.crates.outputs.publish == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish tilde-cli
+        if: steps.crates.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          cargo publish --locked || {
+            echo "::error::Could not publish tilde-cli. crates.io needs the crate and a trusted publisher first. See Releasing in README.md."
+            exit 1
+          }
+
   publish:
     name: Publish
     if: needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build, npm-publish]
+    needs: [prepare, build, npm-publish, crates-publish]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:

@@ -4,12 +4,12 @@ import { readFile, writeFile } from "node:fs/promises";
 
 const VERSION = String.raw`(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)`;
 // The commands that install a version. The ones that install the latest release name none.
-const install = ["sh -s -- v{version}", 'TILDE_VERSION = "v{version}"', "--tag v{version}"];
+const install = ["sh -s -- v{version}", 'TILDE_VERSION = "v{version}"', "tilde-cli@{version}"];
 
 // Each pattern must match at least once, so a file that stops naming the version is noticed.
 const files = [
   { file: "Cargo.toml", patterns: ['^version = "{version}"$'] },
-  { file: "Cargo.lock", patterns: ['^name = "tilde"\nversion = "{version}"$'] },
+  { file: "Cargo.lock", patterns: ['^name = "tilde-cli"\nversion = "{version}"$'] },
   { file: "README.md", patterns: [...install, "like `tilde {version}`"] },
   { file: "install.sh", patterns: ["install.sh v{version}", "sh -s -- v{version}"] },
   { file: "install.ps1", patterns: ['TILDE_VERSION = "v{version}"'] },

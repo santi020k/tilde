@@ -25,7 +25,8 @@ use crate::language::{Known, Store};
 use crate::output::Format;
 
 #[derive(Parser)]
-#[command(version, about)]
+// The package is `tilde-cli`, so the name is set, or `--version` would print that.
+#[command(name = "tilde", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

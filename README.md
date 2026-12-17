@@ -41,11 +41,16 @@ Both install the latest release. To install a version, pass it to the script, li
 `sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set
 `TILDE_INSTALL_DIR` to use another directory.
 
-With Rust 1.85 or later:
+With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate
+has the name `tilde`. It installs the `tilde` command:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
+cargo install tilde-cli --locked
 ```
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub
+release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like
+`tilde-cli@0.5.0`.
 
 ## Use
 
@@ -318,11 +323,12 @@ A pull request that changes what users get adds a change file with `pnpm changes
 opens or updates a pull request named `chore: release tilde`, which raises the version from the
 pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
 request builds and tests tilde for every platform, and installs it from its npm packages. Then it
-publishes `@santi020k/tilde` and a package for each binary to npm, and the GitHub release with the
-version's changelog section as its notes. npm comes first, so a run that stops there publishes no
-release. Fix a failed run with "Re-run failed jobs": npm gets only the packages it does not have
-yet. A pull request that changes the installers or the npm packages runs the same tests without
-publishing.
+publishes `@santi020k/tilde` and a package for each binary to npm, `tilde-cli` to crates.io, and
+the GitHub release with the version's changelog section as its notes. npm and crates.io come first,
+so a run that stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm and
+crates.io get only what they do not have yet. A pull request that changes the installers or the npm
+packages runs the same tests without publishing, and CI builds the crate from its packaged files on
+every pull request.
 
 `pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
 `Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
@@ -348,3 +354,30 @@ done
 
 After the release, deprecate each placeholder with
 `npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
+
+### Setting up crates.io
+
+crates.io publishes through trusted publishing too, so no crates.io token is stored. It cannot
+create a crate either, so before the first release on crates.io, `tilde-cli` gets a `0.0.0`
+placeholder by hand, with a token from `cargo login`:
+
+```sh
+directory=$(mktemp -d)
+mkdir "$directory/src"
+touch "$directory/src/lib.rs"
+cat > "$directory/Cargo.toml" <<'TOML'
+[package]
+name = "tilde-cli"
+version = "0.0.0"
+edition = "2024"
+description = "A placeholder. Install a later version of tilde-cli."
+license = "MIT"
+repository = "https://github.com/santi020k/tilde"
+TOML
+(cd "$directory" && cargo publish)
+```
+
+Then, in the crate's settings on crates.io, add a trusted publisher for GitHub with the repository
+`santi020k/tilde`, the workflow `release.yml`, and the environment `crates-io`. Add that
+environment to the repository, deploying from `main` only, like `npm`. After the release, yank the
+placeholder with `cargo yank --version 0.0.0 tilde-cli`.

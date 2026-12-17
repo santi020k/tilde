@@ -24,11 +24,13 @@ irm https://tilde.santi020k.com/install.ps1 | iex
 
 Both install the latest release. To install a version, pass it to the script, like `sh -s -- v0.5.0`, or set `$env:TILDE_VERSION = "v0.5.0"` before PowerShell runs it. Set `TILDE_INSTALL_DIR` to use another directory.
 
-With Rust 1.85 or later:
+With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate has the name `tilde`. It installs the `tilde` command:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
+cargo install tilde-cli --locked
 ```
+
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like `tilde-cli@0.5.0`.
 
 ## Commands
 
