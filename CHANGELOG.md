@@ -13,6 +13,12 @@
 - `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
   and `--exclude` options. It says so when scripts disagree or cannot be read.
 
+## 0.2.1
+
+- Publish the binaries of 0.2.0, whose release stopped before it published any. All of the changes
+  listed under [0.2.0](https://github.com/santi020k/tilde/blob/v0.2.1/CHANGELOG.md#020) are in this
+  release.
+
 ## 0.2.0
 
 - Check only some files with `include` under `[files]`.
