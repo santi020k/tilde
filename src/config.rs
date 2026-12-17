@@ -36,9 +36,9 @@ const DEFAULT_EXCLUDES: &[&str] = &[
 pub struct Config {
     /// `en` and `en-gb`, which are built in, or languages that `tilde install` downloads.
     pub languages: Vec<String>,
-    /// Set to false to accept words of installed languages without their accents, like `codigo`.
-    #[serde(skip_serializing_if = "is_enabled")]
-    pub require_accents: bool,
+    /// Whether installed languages need their accents: false accepts `codigo` for `código`.
+    #[serde(skip_serializing_if = "Accents::is_default")]
+    pub require_accents: Accents,
     /// Shortest word to check.
     pub min_word_length: usize,
     /// Built-in dictionaries to use in every file.
@@ -61,7 +61,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             languages: vec!["en".to_owned()],
-            require_accents: true,
+            require_accents: Accents::default(),
             min_word_length: 4,
             use_dictionaries: Vec::new(),
             ignore_patterns: Vec::new(),
@@ -69,6 +69,36 @@ impl Default for Config {
             files: Files::default(),
             dictionaries: Vec::new(),
             overrides: Vec::new(),
+        }
+    }
+}
+
+/// `true`, `false`, or the languages that need their accents, like `["fr"]`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Accents {
+    All(bool),
+    Only(Vec<String>),
+}
+
+impl Default for Accents {
+    fn default() -> Self {
+        Self::All(true)
+    }
+}
+
+impl Accents {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether words of a language need their accents.
+    pub fn required(&self, id: &str) -> bool {
+        match self {
+            Self::All(required) => *required,
+            Self::Only(names) => names
+                .iter()
+                .any(|name| language::find(name).is_some_and(|known| known.id() == id)),
         }
     }
 }
@@ -280,6 +310,11 @@ impl Rules {
             .iter()
             .map(|(id, _)| (*id, by_name[*id]))
             .collect();
+        if let Accents::Only(names) = &config.require_accents {
+            for name in names {
+                language::require(name).context("in `require-accents`")?;
+            }
+        }
         let installable = config.installable_languages()?;
         if !installable.is_empty() {
             let store = Store::open()?;
@@ -293,7 +328,8 @@ impl Rules {
             }
             for language in installable {
                 by_language.insert(language.id, dictionaries.len());
-                dictionaries.push(store.load(language, config.require_accents)?);
+                dictionaries
+                    .push(store.load(language, config.require_accents.required(language.id))?);
             }
         }
         let resolve_languages = |names: &[String]| -> Result<Vec<usize>> {
@@ -467,6 +503,21 @@ fn patterns<'a>(root: &Path, globs: impl Iterator<Item = &'a str>) -> Result<Git
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accents_may_be_required_in_some_languages() {
+        let read = |text: &str| toml::from_str::<Config>(text).unwrap().require_accents;
+        assert!(read("").required("es"));
+        assert!(!read("require-accents = false").required("es"));
+        let some = read("require-accents = [\"fr_FR\"]");
+        assert!(some.required("fr"));
+        assert!(!some.required("it"));
+        let config: Config = toml::from_str("require-accents = [\"tlh\"]").unwrap();
+        let error = Rules::compile(config, PathBuf::from("/project"))
+            .err()
+            .unwrap();
+        assert!(format!("{error:#}").contains("unknown language `tlh`"));
+    }
 
     #[test]
     fn adds_languages_without_touching_the_rest() {

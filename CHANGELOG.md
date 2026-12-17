@@ -6,7 +6,8 @@
   it to `tilde.toml`, `tilde install` installs the languages that `tilde.toml` names, and
   `tilde languages` lists them. `tilde check` never uses the network.
 - Set `languages` in an override to replace the main list in its files.
-- Set `require-accents = false` to accept words of installed languages without their accents.
+- Set `require-accents = false` to accept words of installed languages without their accents, or
+  list the languages that need them, like `require-accents = ["fr"]`.
 - `tilde import` sets up these languages, and the languages of each override, instead of pointing to
   packages in `node_modules`. Run `tilde install` after it.
 - Suggest words with the accents of these languages, and read Catalan words like `col·lecció` whole.
