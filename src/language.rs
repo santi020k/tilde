@@ -530,22 +530,28 @@ pub struct Store {
     directory: PathBuf,
 }
 
+/// The directory that tilde keeps languages and cached results in, for every repository of this
+/// user: `TILDE_CACHE_DIR`, or the system's cache directory.
+pub fn cache_directory() -> Option<PathBuf> {
+    let variable = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    variable("TILDE_CACHE_DIR")
+        .or_else(|| variable("XDG_CACHE_HOME").map(|path| path.join("tilde")))
+        .or_else(|| {
+            if cfg!(windows) {
+                variable("LOCALAPPDATA").map(|path| path.join("tilde"))
+            } else {
+                variable("HOME").map(|path| path.join(".cache/tilde"))
+            }
+        })
+}
+
 impl Store {
     pub fn open() -> Result<Self> {
-        let variable = |name: &str| {
-            std::env::var_os(name)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-        };
-        let cache = variable("TILDE_CACHE_DIR")
-            .or_else(|| variable("XDG_CACHE_HOME").map(|path| path.join("tilde")))
-            .or_else(|| {
-                if cfg!(windows) {
-                    variable("LOCALAPPDATA").map(|path| path.join("tilde"))
-                } else {
-                    variable("HOME").map(|path| path.join(".cache/tilde"))
-                }
-            })
+        let cache = cache_directory()
             .context("could not find a directory for languages; set TILDE_CACHE_DIR")?;
         Ok(Self {
             directory: cache.join("languages").join(FORMAT),

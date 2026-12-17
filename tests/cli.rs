@@ -581,3 +581,189 @@ fn a_dictionary_of_the_project_may_take_the_name_of_a_built_in_one() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "nvarchar\n");
 }
+
+/// What a JSON report found, as path and word, and how many files it checked.
+fn found(output: &Output) -> (Vec<(String, String)>, u64) {
+    let mut findings = Vec::new();
+    let mut files = 0;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let record: serde_json::Value = serde_json::from_str(line).unwrap();
+        match record["type"].as_str() {
+            Some("finding") => findings.push((
+                record["path"].as_str().unwrap().to_owned(),
+                record["word"].as_str().unwrap().to_owned(),
+            )),
+            _ => files = record["files"].as_u64().unwrap(),
+        }
+    }
+    (findings, files)
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(path, word)| ((*path).to_owned(), (*word).to_owned()))
+        .collect()
+}
+
+fn check_cached(directory: &Path, cache: &Path, paths: &[&str]) -> Output {
+    let mut args = vec![
+        "check",
+        "--format",
+        "json",
+        "--cache-location",
+        cache.to_str().unwrap(),
+    ];
+    args.extend(paths);
+    tilde(directory, &args)
+}
+
+fn stored(cache: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(cache).unwrap()).unwrap()
+}
+
+/// Plants a finding in the cache that no check would find, to tell a reused result from a new one.
+fn plant(cache: &Path, key: &str, hash: Option<&str>) {
+    let mut stored = stored(cache);
+    let entry = &mut stored["files"][key];
+    entry["findings"] = serde_json::json!([[1, 1, "planted", "unknown-word"]]);
+    if let Some(hash) = hash {
+        entry["hash"] = hash.into();
+    }
+    std::fs::write(cache, serde_json::to_vec(&stored).unwrap()).unwrap();
+}
+
+#[test]
+fn the_cache_reuses_results_until_a_file_or_the_configuration_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let cache = elsewhere.path().join("results.json");
+    write(temp.path(), "a.md", "We recieve it.\n");
+    write(temp.path(), "b.md", "All good.\n");
+    let first = check_cached(temp.path(), &cache, &[]);
+    assert_eq!(first.status.code(), Some(1));
+    assert_eq!(found(&first), (pairs(&[("a.md", "recieve")]), 2));
+
+    // The text of b.md has not changed, so its stored result comes back.
+    plant(&cache, "b.md", None);
+    let output = check_cached(temp.path(), &cache, &[]);
+    let expected = pairs(&[("a.md", "recieve"), ("b.md", "planted")]);
+    assert_eq!(found(&output), (expected, 2));
+
+    // An edit is seen right after a run, even one that keeps the size.
+    write(temp.path(), "b.md", "All zzqx.\n");
+    let output = check_cached(temp.path(), &cache, &[]);
+    let expected = pairs(&[("a.md", "recieve"), ("b.md", "zzqx")]);
+    assert_eq!(found(&output), (expected, 2));
+
+    // A new configuration starts over.
+    write(temp.path(), "tilde.toml", "words = [\"recieve\"]\n");
+    let output = check_cached(temp.path(), &cache, &[]);
+    assert_eq!(found(&output), (pairs(&[("b.md", "zzqx")]), 2));
+    let words = tilde(
+        temp.path(),
+        &[
+            "words",
+            "--plain",
+            "--cache-location",
+            cache.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(String::from_utf8(words.stdout).unwrap(), "zzqx\n");
+}
+
+#[test]
+fn the_cache_does_not_read_a_file_whose_size_and_times_are_unchanged() {
+    let temp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let cache = elsewhere.path().join("results.json");
+    write(temp.path(), "a.md", "All good.\n");
+    write(temp.path(), "b.bin", "zz\0recieve\n");
+    // The times of a file that changed within the last two seconds are not trusted.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    assert_eq!(found(&check_cached(temp.path(), &cache, &[])).1, 1);
+    let entry = &stored(&cache)["files"]["a.md"];
+    assert!(entry["stamp"].is_string());
+
+    // With a hash that no text has, only an entry found by its stamp can answer.
+    plant(&cache, "a.md", Some("0"));
+    let output = check_cached(temp.path(), &cache, &[]);
+    assert_eq!(found(&output), (pairs(&[("a.md", "planted")]), 1));
+
+    write(temp.path(), "a.md", "All zzqx.\n");
+    let output = check_cached(temp.path(), &cache, &[]);
+    assert_eq!(found(&output), (pairs(&[("a.md", "zzqx")]), 1));
+}
+
+#[test]
+fn a_damaged_cache_is_rebuilt() {
+    let temp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let cache = elsewhere.path().join("results.json");
+    write(temp.path(), "a.md", "We recieve it.\n");
+    std::fs::write(&cache, "{\"format\": ").unwrap();
+    let output = check_cached(temp.path(), &cache, &[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(found(&output), (pairs(&[("a.md", "recieve")]), 1));
+    assert!(stored(&cache)["files"]["a.md"]["hash"].is_string());
+}
+
+#[test]
+fn a_cache_among_the_files_is_not_checked() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path(), "a.md", "We recieve it.\n");
+    let cache = Path::new("results.json");
+    for _ in 0..2 {
+        let output = check_cached(temp.path(), cache, &[]);
+        assert_eq!(found(&output), (pairs(&[("a.md", "recieve")]), 1));
+    }
+    let named = check_cached(temp.path(), cache, &["results.json", "a.md"]);
+    assert_eq!(found(&named), (pairs(&[("a.md", "recieve")]), 1));
+}
+
+#[test]
+fn the_cache_keeps_files_a_run_did_not_reach_and_forgets_deleted_ones() {
+    let temp = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let cache = elsewhere.path().join("results.json");
+    write(temp.path(), "a.md", "We recieve it.\n");
+    write(temp.path(), "b.md", "All good.\n");
+    check_cached(temp.path(), &cache, &[]);
+    write(temp.path(), "a.md", "We receive it.\n");
+    check_cached(temp.path(), &cache, &["a.md"]);
+    let files = stored(&cache)["files"].clone();
+    assert!(files["a.md"]["findings"].is_null());
+    assert!(files["b.md"].is_object());
+
+    std::fs::remove_file(temp.path().join("b.md")).unwrap();
+    check_cached(temp.path(), &cache, &[]);
+    assert!(stored(&cache)["files"]["b.md"].is_null());
+}
+
+#[test]
+fn the_cache_lives_in_the_directory_for_languages() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(temp.path(), "a.md", "We recieve it.\n");
+    let run = |home: Option<&Path>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tilde"));
+        command.current_dir(temp.path()).args(["check", "--cache"]);
+        for name in ["TILDE_CACHE_DIR", "XDG_CACHE_HOME", "HOME", "LOCALAPPDATA"] {
+            command.env_remove(name);
+        }
+        if let Some(home) = home {
+            command.env("TILDE_CACHE_DIR", home);
+        }
+        command.output().unwrap()
+    };
+    assert_eq!(run(Some(home.path())).status.code(), Some(1));
+    let saved: Vec<_> = std::fs::read_dir(home.path().join("checks"))
+        .unwrap()
+        .collect();
+    assert_eq!(saved.len(), 1);
+
+    // Without a directory for it, the check runs as it would without the cache.
+    let output = run(None);
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("note: running without the cache"));
+}

@@ -19,7 +19,7 @@ tasks:
   spelling:
     name: Tilde
     command: cargo
-    args: [run, --quiet, --locked, --, check, --format, github]
+    args: [run, --quiet, --locked, --, check, --cache, --format, github]
     parser: github-annotations
     required: true
   versions:

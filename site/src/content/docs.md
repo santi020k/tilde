@@ -50,6 +50,8 @@ tilde add es               # check Spanish too
 | 1         | It found words to fix |
 | 2         | It could not run      |
 
+`tilde check --cache` checks only the files that changed since its last run and reuses the results of the rest, so a run that finds little changed takes a fraction of the time. A file is checked again when its text, `tilde.toml` or one of its word lists, or the release of tilde changes, and the report is the same as without the cache. Each project gets one cache, in `TILDE_CACHE_DIR`; `--cache-location` keeps it in another file, or in a directory. `tilde words` takes the same options.
+
 ## Output formats
 
 `--format` takes one of three values:
@@ -209,7 +211,7 @@ languages = ["es"]
 
 With `require-accents = false` at the top of `tilde.toml`, accents are optional everywhere: `codigo` is accepted as well as `código`, and `cesky` as well as `český`, in installed languages and in `words`, and `Pérez` matches `Perez` in English. A list, like `require-accents = ["fr"]`, requires accents only in those languages and leaves them optional everywhere else. `tilde import` sets it when cspell ignored accents.
 
-`TILDE_CACHE_DIR` moves the directory for languages, and `TILDE_NPM_REGISTRY` downloads from a mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary under `[[dictionaries]]`.
+`TILDE_CACHE_DIR` moves the directory for languages and the cache, and `TILDE_NPM_REGISTRY` downloads from a mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary under `[[dictionaries]]`.
 
 ## Comments
 
@@ -280,12 +282,12 @@ tasks:
   spelling:
     name: Tilde
     command: tilde
-    args: [check, --format, github]
+    args: [check, --cache, --format, github]
     parser: github-annotations
     required: true
 ```
 
-The task declares no `inputs`, so Quality runs it every time instead of reusing a cached pass. A whole project takes tilde well under a second, and an update of tilde then never meets a result from the version before.
+The task declares no `inputs`, so Quality runs tilde every time instead of reusing a cached pass, and `--cache` makes each run check only the files that changed since the last one. tilde's cache knows its release, so an update of tilde never meets a result from the version before.
 
 In GitHub Actions, the tilde action with empty `args` installs tilde and its languages before Quality runs:
 
@@ -295,6 +297,23 @@ In GitHub Actions, the tilde action with empty `args` installs tilde and its lan
     args: ""
 ```
 
+## Turborepo
+
+In a monorepo, each package can check its own files, and Turborepo can skip the packages whose files did not change. tilde reads the nearest `tilde.toml`, often at the root of the repository, so the task names it as an input, with any word lists it uses:
+
+```json
+{
+  "tasks": {
+    "spell": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tilde.toml"],
+      "outputs": []
+    }
+  }
+}
+```
+
+Each package runs `tilde check --cache` as its `spell` script. Install `@santi020k/tilde` in the root's development dependencies: an update of tilde then changes the lockfile, which Turborepo hashes, and no package reuses a pass from the version before. When a package does run, `--cache` checks only the files that changed in it. The packages share the project's cache, and tasks that run at once each add their own results.
+
 ## From another tool
 
 Editors, hooks, and tools like Quality can rely on this:
@@ -302,6 +321,7 @@ Editors, hooks, and tools like Quality can rely on this:
 - Run `tilde check --format json` from the directory that paths in the report should start from, with files or directories after it, or nothing to check everything. tilde reads the nearest `tilde.toml` at or above that directory.
 - Named files follow `files` in `tilde.toml`, and binary files are skipped. Naming `tilde.toml` or one of its word lists checks every file, because a change there can turn a word unknown anywhere, so a tool can pass the files that changed and nothing more.
 - It exits with 0 when every word is known, 1 when it finds words, and 2 when it cannot run. With 2 there is no report, and standard error says why, like a language to install.
+- `--cache` changes how long a run takes, not its report: files whose results come from the cache count in `files`, and their findings come back as they were found. A cache that cannot be read or written is skipped with a note on standard error.
 
 Each line of the report is a JSON object. A finding:
 
@@ -321,7 +341,7 @@ The summary comes last:
 
 Later versions may add fields and rules, so ignore the ones you do not know. `version` changes only when a field changes meaning or goes away.
 
-`tilde install` downloads the languages that `tilde.toml` names and does nothing when there are none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the version, like `tilde 1.0.0`.
+`tilde install` downloads the languages that `tilde.toml` names and does nothing when there are none, so CI can always run it. It keeps them, and the results of `--cache`, in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the version, like `tilde 1.0.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 
@@ -335,7 +355,7 @@ tilde follows [semantic versioning](https://semver.org). Within a major version:
 - The JSON report keeps `version` 1 and every field above. New fields may appear.
 - A project that passes keeps passing, unless it has a misspelling that a release learns to find. Dictionaries and languages update in minor releases, and the changelog says when one drops words. A new rule that reports words in projects that pass comes behind a setting.
 
-The wording of the `human` and `github` formats, suggestions, and notes from `tilde import` may change in any release.
+The wording of the `human` and `github` formats, suggestions, notes from `tilde import`, and the files that `--cache` keeps may change in any release. A release that cannot use a cache checks every file again.
 
 ## Moving from cspell
 
@@ -347,4 +367,4 @@ tilde check
 
 The import carries over the languages and the accent policy that cspell applied, `words`, `ignoreWords`, `flagWords`, `dictionaries`, `dictionaryDefinitions`, `ignorePaths`, `ignoreRegExpList`, `overrides`, `files`, `minWordLength`, and `enableGlobDot`. A cspell dictionary like `golang` or `typescript` becomes the built-in one that has its words. Without `files`, it takes the files to check from the cspell script in the `package.json` beside the configuration. `cspell:` comments keep working, so no file needs to change. The two use different word lists, so a few findings may differ the first time you run `tilde check`.
 
-When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its scripts, and any recommendation of its editor extension, which would underline the project's words without its configuration. In a JavaScript project, `@santi020k/tilde` takes the place of the package, and `tilde check` the place of its scripts.
+When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its scripts, and any recommendation of its editor extension, which would underline the project's words without its configuration. In a JavaScript project, `@santi020k/tilde` takes the place of the package, and `tilde check` the place of its scripts, or `tilde check --cache` where they ran `cspell --cache`.
