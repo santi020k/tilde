@@ -1,0 +1,41 @@
+name: Bug
+description: tilde crashes, misreads its configuration, or does something the docs say it should not.
+title: "fix: "
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `tilde --version`, and how you installed it.
+      placeholder: tilde 1.0.0, from npm
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [macOS, Linux, Windows, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The command, your tilde.toml, and the smallest set of files that shows it.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What tilde printed, and its exit code.
+    validations:
+      required: true

@@ -5,6 +5,13 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/@santi020k/tilde"><img src="https://img.shields.io/npm/v/@santi020k/tilde?label=npm&color=2442ff" alt="npm version"></a>
+  <a href="https://crates.io/crates/tilde-cli"><img src="https://img.shields.io/crates/v/tilde-cli?label=crates.io&color=2442ff" alt="crates.io version"></a>
+  <a href="https://github.com/santi020k/tilde/actions/workflows/ci.yml"><img src="https://github.com/santi020k/tilde/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2442ff" alt="License: MIT"></a>
+</p>
+
 A fast spell checker for source code and documentation. It reads identifiers the way they are
 written, knows the words of software, and checks thousands of files in under a second. Run it on
 its own, in CI, before a commit, or inside [Quality](https://quality.santi020k.com). It reads
@@ -404,78 +411,14 @@ tilde follows [semantic versioning](https://semver.org). Within a major version:
 The wording of the `human` and `github` formats, suggestions, and notes from `tilde import` may
 change in any release.
 
-## Building the dictionaries
+## Contributing
 
-`dictionaries/build.sh` rebuilds the embedded dictionaries from installed cspell packages, or only
-those it names. Add words that the upstream lists lack to `dictionaries/extra.txt`. See
-[THIRD_PARTY.md](THIRD_PARTY.md) for licenses.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test tilde, rebuild its dictionaries,
+compare it with cspell, and release it. Report a vulnerability privately, as
+[SECURITY.md](SECURITY.md) describes.
 
-Before a release, `scripts/parity.sh <projects>` runs tilde beside cspell on projects that use
-cspell, without changing them, and exits with 1 when tilde finds words in a project that cspell
-passes.
+## License
 
-## Releasing
-
-A pull request that changes what users get adds a change file with `pnpm changeset`, as
-[.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
-opens or updates a pull request named `chore: release tilde`, which raises the version from the
-pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
-request builds and tests tilde for every platform, and installs it from its npm packages. Then it
-publishes `@santi020k/tilde` and a package for each binary to npm, `tilde-cli` to crates.io, and
-the GitHub release with the version's changelog section as its notes. npm and crates.io come first,
-so a run that stops there publishes no release. Fix a failed run with "Re-run failed jobs": npm and
-crates.io get only what they do not have yet. A pull request that changes the installers or the npm
-packages runs the same tests without publishing, and CI builds the crate from its packaged files on
-every pull request.
-
-`pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
-`Cargo.toml`, `Cargo.lock`, and the install commands in this README, the installers, and on the
-site. `pnpm check:versions` checks that they agree, and CI runs it on every pull request.
-
-### Setting up npm
-
-npm publishes through trusted publishing, so no npm token is stored. It cannot create a package,
-so before the first release on npm each package gets a `0.0.0` placeholder by hand, and
-`release.yml` as its trusted publisher, in the `npm` environment, which deploys from `main` only.
-Do it right before the release pull request merges, because npm drops a trusted publisher that has
-not published within 2 days:
-
-```sh
-for package in tilde tilde-darwin-arm64 tilde-darwin-x64 tilde-linux-arm64-gnu tilde-linux-x64-gnu tilde-win32-x64; do
-  directory=$(mktemp -d)
-  printf '{"name":"@santi020k/%s","version":"0.0.0","repository":{"type":"git","url":"git+https://github.com/santi020k/tilde.git"}}\n' "$package" > "$directory/package.json"
-  printf '# @santi020k/%s\n\nA placeholder. Install a later version of @santi020k/tilde.\n' "$package" > "$directory/README.md"
-  (cd "$directory" && npm publish --access public)
-  npx npm@12 trust github "@santi020k/$package" --repo santi020k/tilde --file release.yml --env npm --allow-publish
-done
-```
-
-After the release, deprecate each placeholder with
-`npm deprecate @santi020k/<package>@0.0.0 "Placeholder. Install a later version."`
-
-### Setting up crates.io
-
-crates.io publishes through trusted publishing too, so no crates.io token is stored. It cannot
-create a crate either, so before the first release on crates.io, `tilde-cli` gets a `0.0.0`
-placeholder by hand, with a token from `cargo login`:
-
-```sh
-directory=$(mktemp -d)
-mkdir "$directory/src"
-touch "$directory/src/lib.rs"
-cat > "$directory/Cargo.toml" <<'TOML'
-[package]
-name = "tilde-cli"
-version = "0.0.0"
-edition = "2024"
-description = "A placeholder. Install a later version of tilde-cli."
-license = "MIT"
-repository = "https://github.com/santi020k/tilde"
-TOML
-(cd "$directory" && cargo publish)
-```
-
-Then, in the crate's settings on crates.io, add a trusted publisher for GitHub with the repository
-`santi020k/tilde`, the workflow `release.yml`, and the environment `crates-io`. Add that
-environment to the repository, deploying from `main` only, like `npm`. After the release, yank the
-placeholder with `cargo yank --version 0.0.0 tilde-cli`.
+tilde is [MIT](LICENSE). Its built-in dictionaries come from cspell's MIT word lists, as
+[THIRD_PARTY.md](THIRD_PARTY.md) records. The languages that `tilde install` downloads keep their own
+licenses, which [Languages](#languages) lists.
