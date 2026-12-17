@@ -217,6 +217,42 @@ fn installed_languages_apply_where_they_are_named() {
 }
 
 #[test]
+fn words_in_another_script_are_checked_only_in_files_of_a_language_written_in_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let check = |path: &str| tilde_with(temp.path(), cache.path(), "", &["check", path]);
+    write(temp.path(), "words.txt", "привет\nмир\n");
+    let store = cache.path().join("languages/2");
+    std::fs::create_dir_all(&store).unwrap();
+    let output = store.join("ru-2.3.6.fst");
+    let compiled = tilde(
+        temp.path(),
+        &[
+            "compile-dictionary",
+            "--output",
+            output.to_str().unwrap(),
+            "words.txt",
+        ],
+    );
+    assert!(compiled.status.success());
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[[overrides]]\nfiles = [\"ru/\"]\nlanguages = [\"en\", \"ru\"]\n",
+    );
+    for path in ["a.md", "ru/a.md"] {
+        write(temp.path(), path, "Привет, превет мир, and hello.\n");
+    }
+    assert_eq!(check("a.md").status.code(), Some(0));
+    let checked = check("ru/a.md");
+    assert_eq!(checked.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(checked.stdout).unwrap(),
+        "ru/a.md:1:9: unknown word `превет` (did you mean привет?)\n"
+    );
+}
+
+#[test]
 fn a_download_with_the_wrong_checksum_changes_nothing() {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -329,6 +365,38 @@ fn installs_every_language() {
             "Användaren lägger till ett språk och kontrollerar språkinställningarna.",
         ),
         ("tr", "Kullanıcı bir dil ekler ve IŞIK ayarlarını İnceler."),
+        (
+            "en-au",
+            "The organisation analysed the colour of the harbour.",
+        ),
+        (
+            "en-ca",
+            "The organization's colour centre analyzes the neighbour's harbour.",
+        ),
+        (
+            "fr-90",
+            "Le maitre connait le cout de l'évènement, et il parait que l'ognon est bon.",
+        ),
+        ("lt", "Naudotojas prideda kalbą ir patikrina nustatymus."),
+        (
+            "nn",
+            "Brukaren legg til eit språk og kontrollerer innstillingane.",
+        ),
+        ("bg", "Потребителят добавя език и проверява настройките."),
+        (
+            "el",
+            "Ο χρήστης προσθέτει μια γλώσσα και ελέγχει τις ΡΥΘΜΙΣΕΙΣ.",
+        ),
+        ("mk", "Корисникот додава јазик и ги проверува подесувањата."),
+        (
+            "ru",
+            "Пользователь добавляет язык и ещё раз проверяет настройки.",
+        ),
+        ("sr-cyrl", "Корисник додаје језик и проверава подешавања."),
+        (
+            "uk",
+            "Користувач додає мову та пʼять разів перевіряє налаштування.",
+        ),
     ] {
         // tilde: enable
         write(temp.path(), "tilde.toml", "languages = []\n");
@@ -337,6 +405,24 @@ fn installs_every_language() {
         write(temp.path(), "a.txt", text);
         let checked = run(&["check"]);
         assert!(checked.status.success(), "{language}: {checked:?}");
+    }
+    // Passing would prove nothing if the words of another script were skipped.
+    for (language, typo) in [
+        ("bg", "Потребителт"),
+        ("el", "γλώσα"),
+        ("mk", "Корисникк"),
+        ("ru", "Пользоватль"),
+        ("sr-cyrl", "Корисникк"),
+        ("uk", "Користувачь"),
+    ] {
+        write(
+            temp.path(),
+            "tilde.toml",
+            &format!("languages = [\"{language}\"]\n"),
+        );
+        write(temp.path(), "a.txt", typo);
+        let checked = run(&["check"]);
+        assert_eq!(checked.status.code(), Some(1), "{language}: {checked:?}");
     }
 }
 
