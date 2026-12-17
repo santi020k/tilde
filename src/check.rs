@@ -235,13 +235,18 @@ fn collect_unknown<'a>(
 
 fn is_known(word: &str, scope: &Scope<'_>, extra: &WordSet) -> bool {
     let lower = dictionary::normalize(word);
+    let in_words = |lower: &str| {
+        scope.words.iter().any(|words| words.contains(lower)) || extra.contains(lower)
+    };
     let contains = |word: &str, lower: &str| {
         scope
             .dictionaries
             .iter()
             .any(|dictionary| dictionary.contains(word, lower))
-            || scope.words.iter().any(|words| words.contains(lower))
-            || extra.contains(lower)
+            || in_words(lower)
+            || dictionary::greek_capitals_forms(word, lower)
+                .iter()
+                .any(|form| in_words(form))
     };
     contains(word, &lower)
         || lower
@@ -601,6 +606,22 @@ mod tests {
         scope.dictionaries.push(&russian);
         scope.scripts = Scripts::LATIN.with(Script::Cyrillic);
         assert_eq!(found(&scope), ["превет", "recieve"]);
+    }
+
+    #[test]
+    fn greek_capitals_match_the_words_of_the_project() {
+        let config = Config {
+            words: vec!["Θεσσαλονίκη".to_owned()],
+            ..Config::default()
+        };
+        let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
+        let mut scope = rules.scope(Path::new("a.md"));
+        scope.scripts = Scripts::LATIN.with(Script::Greek);
+        let found: Vec<_> = check("Θεσσαλονίκη ΘΕΣΣΑΛΟΝΙΚΗ Θεσσαλονικη", &rules, &scope)
+            .into_iter()
+            .map(|finding| finding.word)
+            .collect();
+        assert_eq!(found, ["Θεσσαλονικη"]);
     }
 
     #[test]

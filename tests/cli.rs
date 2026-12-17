@@ -544,3 +544,40 @@ fn naming_the_configuration_or_a_word_list_checks_every_file() {
             .contains("note: words/../tilde.toml applies to every file")
     );
 }
+
+#[test]
+fn a_dictionary_of_the_project_may_take_the_name_of_a_built_in_one() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[[dictionaries]]\nname = \"sql\"\npath = \"sql.txt\"\nenabled = false\n\n[[overrides]]\nfiles = [\"docs/\"]\nuse-dictionaries = [\"sql\"]\n",
+    );
+    write(temp.path(), "sql.txt", "qwxzy\n");
+    // The name means the project's dictionary, and `.sql` files still get the built-in one.
+    write(temp.path(), "docs/a.md", "Qwxzy\n");
+    write(temp.path(), "b.md", "Qwxzy\n");
+    write(temp.path(), "c.sql", "nvarchar\n");
+    let output = tilde(temp.path(), &["words", "--plain"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "qwxzy\n");
+
+    // An import keeps the name that cspell gave the dictionary, and the result runs.
+    let imported = tempfile::tempdir().unwrap();
+    write(
+        imported.path(),
+        "cspell.json",
+        r#"{"dictionaryDefinitions": [{"name": "php", "path": "./words.txt"}], "dictionaries": ["php"]}"#,
+    );
+    write(imported.path(), "words.txt", "qwxzy\n");
+    write(imported.path(), "a.php", "<?php // qwxzy nvarchar\n");
+    assert_eq!(
+        tilde(imported.path(), &["import", "cspell.json"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let output = tilde(imported.path(), &["words", "--plain"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "nvarchar\n");
+}

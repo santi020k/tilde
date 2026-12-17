@@ -47,10 +47,16 @@ impl Dictionary {
                     // tilde: disable-next-line
                     // Turkish writes `IŞIK` for `ışık`, and no other language here has `ı`.
                     || (word.contains('I') && contains(&normalize(&word.replace('I', "ı"))))
-                    // Greek capitals leave out accents: `ΚΑΛΗΜΕΡΑ` is `καλημέρα`.
-                    || (is_greek_capitals(word) && contains_folded(set, lower))
+                    || greek_capitals_forms(word, lower)
+                        .iter()
+                        .any(|form| contains(form))
             }
-            Self::Words(words) => words.contains(lower),
+            Self::Words(words) => {
+                words.contains(lower)
+                    || greek_capitals_forms(word, lower)
+                        .iter()
+                        .any(|form| words.contains(form))
+            }
             Self::Trie {
                 trie,
                 require_accents,
@@ -58,6 +64,9 @@ impl Dictionary {
                 trie.contains(lower)
                     || (word != lower && trie.contains(word))
                     || trie.contains(&capitalized(lower))
+                    || greek_capitals_forms(word, lower)
+                        .iter()
+                        .any(|form| trie.contains(form))
                     // cspell usually files each word again after `~`, without case or accents.
                     || (!require_accents
                         && may_drop_accents
@@ -497,9 +506,9 @@ pub fn compile_language(list: &[u8]) -> Result<Vec<u8>> {
     }
     others.sets.push(fst::Set::new(sorted.into_inner()?)?);
     let words = fst::Set::new(others.finish()?)?;
-    // Lowercased, `ΚΑΛΗΜΕΡΑ` would let `καλημερα` pass for `καλημέρα`. Lookups in capitals fold
-    // accents instead, so only capitals that nothing folds to, like acronyms, stay.
-    capitals.retain(|word| !contains_folded(&words, word));
+    // Lowercased, `ΚΑΛΗΜΕΡΑ` would let `καλημερα` pass for `καλημέρα`. Lookups in capitals try the
+    // accent on each vowel instead, so only capitals that stand for no word, like acronyms, stay.
+    capitals.retain(|word| !accented_forms(word).iter().any(|form| words.contains(form)));
     if capitals.is_empty() {
         return Ok(words.into_fst().into_inner());
     }
@@ -515,6 +524,42 @@ fn is_greek_capitals(word: &str) -> bool {
     word.chars()
         .any(|character| Script::of(character) == Some(Script::Greek))
         && !word.chars().any(char::is_lowercase)
+}
+
+/// The lowercase words that a word in Greek capitals may be, beyond `lower` itself. Capitals leave
+/// out the acute accent but keep the diaeresis, so `ΜΑΪΟΥ` is `μαΐου`, and `ΜΑΙΟΥ` is not.
+pub fn greek_capitals_forms(word: &str, lower: &str) -> Vec<String> {
+    if is_greek_capitals(word) {
+        accented_forms(lower)
+    } else {
+        Vec::new()
+    }
+}
+
+/// `lower` with an acute accent on one of its vowels, in each place. A Greek word has one at most.
+fn accented_forms(lower: &str) -> Vec<String> {
+    let letters: Vec<char> = lower.chars().collect();
+    letters
+        .iter()
+        .enumerate()
+        .filter_map(|(index, letter)| {
+            let accented = match letter {
+                'α' => 'ά',
+                'ε' => 'έ',
+                'η' => 'ή',
+                'ι' => 'ί',
+                'ο' => 'ό',
+                'υ' => 'ύ',
+                'ω' => 'ώ',
+                'ϊ' => 'ΐ',
+                'ϋ' => 'ΰ',
+                _ => return None,
+            };
+            let mut form = letters.clone();
+            form[index] = accented;
+            Some(form.into_iter().collect())
+        })
+        .collect()
 }
 
 /// Sorts words into a set. Some lists expand to over a hundred million words, so full batches are
@@ -799,10 +844,24 @@ mod tests {
         {
             assert!(contains(word), "{word}");
         }
-        // The list files `ΚΑΛΗΜΕΡΑ`, which would otherwise let lowercase leave the accent out.
-        for word in ["καλημερα", "Καλημερα", "ΚΑΛΗΜΕΠΑ", "πρωτεινη"]
+        // The list files `ΚΑΛΗΜΕΡΑ` and `ΠΡΩΤΕΪΝΗ`, which would otherwise let lowercase leave the
+        // accent out.
+        for word in ["καλημερα", "Καλημερα", "ΚΑΛΗΜΕΠΑ", "πρωτεινη", "πρωτεϊνη"]
         {
             assert!(!contains(word), "{word}");
+        }
+
+        // Capitals keep the diaeresis under an accent, in every kind of dictionary.
+        let [strict, _] = language(&["μαΐου", "ευρωπαϊκός"]);
+        let list = load("μαΐου\nευρωπαϊκός\n", true);
+        for dictionary in [&strict, &list] {
+            let contains = |word: &str| dictionary.contains(word, &normalize(word));
+            for word in ["ΜΑΪΟΥ", "ΕΥΡΩΠΑΪΚΟΣ", "Μαΐου"] {
+                assert!(contains(word), "{word}");
+            }
+            for word in ["ΜΑΙΟΥ", "ΕΥΡΩΠΑΙΚΟΣ", "μαϊου", "μαιου"] {
+                assert!(!contains(word), "{word}");
+            }
         }
     }
 

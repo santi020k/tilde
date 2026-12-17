@@ -136,8 +136,10 @@ its extension in any case, or by its name, like `Makefile` or `Gemfile`:
 | `zig`        | Zig                                                                    |
 | `makefile`   | Makefiles                                                              |
 
-`use-dictionaries` applies any of them to every file, or in an override, to some. In
-`package.json`, npm hooks like `prelint` are accepted.
+`use-dictionaries` applies any of them to every file, or in an override, to some. A dictionary of
+the project's own may take one of their names, as in cspell: `use-dictionaries` then means the
+project's, and files still get the built-in one by their kind. In `package.json`, npm hooks like
+`prelint` are accepted.
 
 ### Project words
 
@@ -222,8 +224,8 @@ languages, also accepts the words they join, like `Spracheinstellungen`.
 Words in Cyrillic or Greek are checked only in files whose languages include one written in that
 script, like `ru`, `uk`, `bg`, `mk`, `sr-cyrl`, or `el`. Elsewhere tilde skips them, as it skips any
 script that none of its languages uses. Stress marks over Cyrillic vowels are ignored, and Greek
-words in capitals may leave out their accents, as Greek spelling does. `fr-90` is French in the
-spelling of the 1990 reform.
+words in capitals leave out the acute accent and keep the diaeresis, as Greek spelling does:
+`ΜΑΪΟΥ` is `Μαΐου`. `fr-90` is French in the spelling of the 1990 reform.
 
 A mistake in one language is often a word in another, so name a language only where it is used.
 `languages` in an override replaces the main list in its files:
