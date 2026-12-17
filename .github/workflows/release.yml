@@ -291,8 +291,8 @@ jobs:
       - name: Publish the packages that npm does not have
         run: |
           version=${TAG#v}
-          # npm 12 reads `packs/name.tgz` as the GitHub repository `packs`, so every path starts with
-          # `./`.
+          # The paths start with ./, because npm reads `packs/<file>.tgz` as the GitHub repository
+          # `packs/<file>.tgz`, and refuses to fetch it.
           main="./packs/santi020k-tilde-$version.tgz"
           test -f "$main"
           tag=()
