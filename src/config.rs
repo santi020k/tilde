@@ -9,6 +9,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::dictionary::{self, Dictionary};
+use crate::language::{self, Known, Language, Store};
 
 pub const FILE_NAMES: [&str; 2] = ["tilde.toml", ".tilde.toml"];
 
@@ -33,8 +34,11 @@ const DEFAULT_EXCLUDES: &[&str] = &[
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Config {
-    /// Built-in languages: `en` and `en-gb`.
+    /// `en` and `en-gb`, which are built in, or languages that `tilde install` downloads.
     pub languages: Vec<String>,
+    /// Set to false to accept words of installed languages without their accents, like `codigo`.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub require_accents: bool,
     /// Shortest word to check.
     pub min_word_length: usize,
     /// Built-in dictionaries to use in every file.
@@ -57,6 +61,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             languages: vec!["en".to_owned()],
+            require_accents: true,
             min_word_length: 4,
             use_dictionaries: Vec::new(),
             ignore_patterns: Vec::new(),
@@ -111,6 +116,9 @@ const fn is_enabled(value: &bool) -> bool {
 pub struct Override {
     /// Files this applies to, in `.gitignore` syntax.
     pub files: Vec<String>,
+    /// Replaces the languages of the whole configuration in these files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
     /// Regular expressions whose matches are not checked in these files.
@@ -136,6 +144,44 @@ impl Config {
         toml::from_str(&text)
             .with_context(|| format!("invalid configuration in {}", path.display()))
     }
+
+    /// The languages to install, each once, from the whole configuration and its overrides.
+    pub fn installable_languages(&self) -> Result<Vec<&'static Language>> {
+        let named = self.overrides.iter().flat_map(|entry| &entry.languages);
+        let mut found: Vec<&'static Language> = Vec::new();
+        for name in self.languages.iter().chain(named.flatten()) {
+            if let Known::Installable(language) = language::require(name)? {
+                if !found.iter().any(|known| known.id == language.id) {
+                    found.push(language);
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// Adds languages to the text of a `tilde.toml`, keeping its comments and layout.
+pub fn add_languages(text: &str, ids: &[&str]) -> Result<String> {
+    let mut document: toml_edit::DocumentMut = text.parse()?;
+    if !document.contains_key("languages") {
+        let defaults: toml_edit::Array = Config::default().languages.into_iter().collect();
+        document.insert("languages", toml_edit::value(defaults));
+    }
+    let languages = document["languages"]
+        .as_array_mut()
+        .context("`languages` is not a list")?;
+    for id in ids {
+        let listed = languages.iter().any(|entry| {
+            entry
+                .as_str()
+                .and_then(language::find)
+                .is_some_and(|known| known.id() == *id)
+        });
+        if !listed {
+            languages.push(*id);
+        }
+    }
+    Ok(document.to_string())
 }
 
 /// Accepted words. Entries with digits or punctuation, like `c2patool`, match a whole token.
@@ -159,10 +205,7 @@ impl WordSet {
         if entry.is_empty() {
             return;
         }
-        if entry
-            .chars()
-            .all(|character| character.is_alphabetic() || character == '\'')
-        {
+        if entry.chars().all(dictionary::is_word_character) {
             self.words.insert(entry);
         } else {
             self.tokens.push(entry);
@@ -180,6 +223,7 @@ impl WordSet {
 
 struct CompiledOverride {
     files: Gitignore,
+    languages: Option<Vec<usize>>,
     words: WordSet,
     ignore_patterns: Vec<Regex>,
     dictionaries: Vec<usize>,
@@ -196,6 +240,7 @@ pub struct Rules {
     exclude: Gitignore,
     dictionaries: Vec<Dictionary>,
     always: Vec<usize>,
+    languages: Vec<usize>,
     by_name: HashMap<String, usize>,
     overrides: Vec<CompiledOverride>,
 }
@@ -217,14 +262,34 @@ impl Rules {
         }
 
         let mut always = vec![by_name["software"]];
-        for language in &config.languages {
-            match language.to_lowercase().as_str() {
-                name @ ("en" | "en-gb") => always.push(by_name[name]),
-                _ => bail!(
-                    "unknown language `{language}`; `en` and `en-gb` are built in. Add other languages under [[dictionaries]]"
-                ),
+        // Kept apart from `by_name`, so that a custom dictionary may be named `es`.
+        let mut by_language: HashMap<&str, usize> = language::BUILT_IN
+            .iter()
+            .map(|(id, _)| (*id, by_name[*id]))
+            .collect();
+        let installable = config.installable_languages()?;
+        if !installable.is_empty() {
+            let store = Store::open()?;
+            let missing: Vec<_> = installable
+                .iter()
+                .filter(|language| !store.has(language))
+                .map(|language| language.name)
+                .collect();
+            if !missing.is_empty() {
+                bail!("not installed: {}; run `tilde install`", missing.join(", "));
+            }
+            for language in installable {
+                by_language.insert(language.id, dictionaries.len());
+                dictionaries.push(store.load(language, config.require_accents)?);
             }
         }
+        let resolve_languages = |names: &[String]| -> Result<Vec<usize>> {
+            names
+                .iter()
+                .map(|name| Ok(by_language[language::require(name)?.id()]))
+                .collect()
+        };
+        let languages = resolve_languages(&config.languages)?;
         for custom in &config.dictionaries {
             let dictionary = Dictionary::load(&root.join(&custom.path), custom.require_accents)
                 .with_context(|| format!("dictionary `{}`", custom.name))?;
@@ -260,6 +325,11 @@ impl Rules {
             .map(|entry| {
                 Ok(CompiledOverride {
                     files: patterns(&root, entry.files.iter().map(String::as_str))?,
+                    languages: entry
+                        .languages
+                        .as_deref()
+                        .map(resolve_languages)
+                        .transpose()?,
                     words: WordSet::new(&entry.words),
                     ignore_patterns: regexes(&entry.ignore_patterns)?,
                     dictionaries: resolve(&entry.use_dictionaries)?,
@@ -287,6 +357,7 @@ impl Rules {
             exclude,
             dictionaries,
             always,
+            languages,
             by_name,
             overrides,
             root,
@@ -321,6 +392,7 @@ impl Rules {
 
     pub fn scope(&self, relative: &Path) -> Scope<'_> {
         let mut indexes = self.always.clone();
+        let mut languages = &self.languages;
         let mut words = vec![&self.words];
         let mut ignore_patterns: Vec<_> = self.ignore_patterns.iter().collect();
         let extension = relative
@@ -338,11 +410,15 @@ impl Rules {
                 .matched_path_or_any_parents(relative, false)
                 .is_ignore()
             {
+                if let Some(replacement) = &entry.languages {
+                    languages = replacement;
+                }
                 words.push(&entry.words);
                 ignore_patterns.extend(&entry.ignore_patterns);
                 indexes.extend(&entry.dictionaries);
             }
         }
+        indexes.extend(languages);
         let mut seen = HashSet::new();
         indexes.retain(|index| seen.insert(*index));
         Scope {
@@ -373,4 +449,27 @@ fn patterns<'a>(root: &Path, globs: impl Iterator<Item = &'a str>) -> Result<Git
             .with_context(|| format!("invalid file pattern `{glob}`"))?;
     }
     Ok(builder.build()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_languages_without_touching_the_rest() {
+        assert_eq!(
+            add_languages("", &["es"]).unwrap(),
+            "languages = [\"en\", \"es\"]\n"
+        );
+        let text = "# Ours\nlanguages = [\"en-GB\", \"es_ES\"] # two\n\n[files]\nhidden = true\n";
+        assert_eq!(add_languages(text, &["es", "en-gb"]).unwrap(), text);
+        assert_eq!(
+            add_languages(text, &["fr"]).unwrap(),
+            text.replace("\"es_ES\"]", "\"es_ES\", \"fr\"]")
+        );
+        let added = add_languages("words = [\"a\"]\n\n[files]\nhidden = true\n", &["es"]).unwrap();
+        let config: Config = toml::from_str(&added).unwrap();
+        assert_eq!(config.languages, ["en", "es"]);
+        assert!(config.files.hidden);
+    }
 }

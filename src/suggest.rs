@@ -3,7 +3,7 @@
 use crate::config::Scope;
 use crate::dictionary::Dictionary;
 
-const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzáéíóúüñ";
+const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzáéíóúüñàèìòùâêîôûãõäëïöç";
 const LIMIT: usize = 3;
 
 /// Closest first: swapped letters and accents, then missing, extra, and wrong letters.
@@ -66,11 +66,12 @@ fn replaced(letters: &[char], index: usize, letter: char) -> String {
 
 const fn accents(letter: char) -> &'static [char] {
     match letter {
-        'a' => &['á'],
-        'e' => &['é'],
-        'i' => &['í'],
-        'o' => &['ó'],
-        'u' => &['ú', 'ü'],
+        'a' => &['á', 'à', 'â', 'ã', 'ä'],
+        'e' => &['é', 'è', 'ê', 'ë'],
+        'i' => &['í', 'ì', 'î', 'ï'],
+        'o' => &['ó', 'ò', 'ô', 'õ', 'ö'],
+        'u' => &['ú', 'ü', 'ù', 'û'],
+        'c' => &['ç'],
         'n' => &['ñ'],
         _ => &[],
     }

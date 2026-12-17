@@ -22,7 +22,7 @@ fn is_latin(character: char) -> bool {
     matches!(character, '\0'..='\u{24f}' | '\u{1e00}'..='\u{1eff}' | '’') || is_mark(character)
 }
 
-/// Finds runs of letters, keeping apostrophes inside a word. A run in another script is skipped,
+/// Finds runs of letters, keeping apostrophes and Catalan middle dots inside a word. A run in another script is skipped,
 /// because no dictionary here covers it.
 pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
     let mut position = 0;
@@ -31,10 +31,18 @@ pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
             let start = position + text[position..].find(is_letter)?;
             let mut end = start;
             let mut latin = true;
+            let mut previous = None;
             let mut characters = text[start..].char_indices().peekable();
             while let Some((index, character)) = characters.next() {
-                let joins = matches!(character, '\'' | '’')
-                    && characters.peek().is_some_and(|(_, next)| is_letter(*next));
+                let next = characters.peek().map(|(_, next)| *next);
+                let joins = match character {
+                    '\'' | '’' => next.is_some_and(is_letter),
+                    '·' => [previous, next]
+                        .iter()
+                        .all(|side| matches!(side, Some('l' | 'L'))),
+                    _ => false,
+                };
+                previous = Some(character);
                 if !is_letter(character) && !joins {
                     break;
                 }
@@ -119,6 +127,14 @@ mod tests {
             .map(|word| word.text)
             .collect();
         assert_eq!(found, ["quoted", "end"]);
+    }
+
+    #[test]
+    fn keeps_the_catalan_middle_dot_between_two_ls() {
+        let found: Vec<_> = words("col·lecció un·dos a·l")
+            .map(|word| word.text)
+            .collect();
+        assert_eq!(found, ["col·lecció", "un", "dos", "a", "l"]);
     }
 
     #[test]
