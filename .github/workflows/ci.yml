@@ -64,12 +64,13 @@ jobs:
           node-version: 24
       - name: Check that every file names the same version
         run: node scripts/sync-version.mjs --check
-      - if: github.event_name == 'pull_request'
+      # The release pull request consumes every change file, so it has none to check.
+      - if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
         run: corepack enable
-      - if: github.event_name == 'pull_request'
+      - if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
         run: pnpm install --frozen-lockfile --ignore-scripts --filter tilde
       - name: Check that the pull request has a change file
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
         run: pnpm exec changeset status --since "origin/$GITHUB_BASE_REF"
 
   site:

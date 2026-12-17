@@ -1,7 +1,7 @@
 # Installs the tilde binary for Windows from a GitHub release, after checking its SHA-256 checksum,
 # and adds its directory to your PATH. Without a version, it installs the latest release:
 #   irm https://tilde.santi020k.com/install.ps1 | iex
-#   $env:TILDE_VERSION = "v0.5.0"; irm https://tilde.santi020k.com/install.ps1 | iex
+#   $env:TILDE_VERSION = "v0.6.0"; irm https://tilde.santi020k.com/install.ps1 | iex
 # TILDE_INSTALL_DIR picks the directory, by default %LOCALAPPDATA%\Programs\tilde.
 
 # A script block keeps these settings out of the session that runs `iex`, and `throw` stops the
