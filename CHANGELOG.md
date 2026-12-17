@@ -1,35 +1,48 @@
 # Changelog
 
-## 0.4.0
+## 0.5.0
 
-- Check 19 more languages: Croatian, Czech, Danish, Dutch, Esperanto, Finnish, Galician, German
-  (Germany and Austria), Indonesian, Latvian, Norwegian Bokmål, Polish, Romanian, Serbian (Latin),
-  Slovak, Slovenian, Swedish, and Turkish. `tilde languages` lists them.
-- Accept compound words, like `Spracheinstellungen`, in the languages that mark the parts they join.
-- Accept Turkish capitals, like `IŞIK` for `ışık`.
-- `require-accents = false` covers the letters of every language, like `č` and `ł`, not only the
-  accents of Western Europe.
-- Find a language by its locale or its cspell name, like `de_DE`, `pl-PL`, or `no` for Norwegian
-  Bokmål. `tilde import` sets these languages up, and keeps the accent policy of the cspell
-  packages for German, Danish, Dutch, Norwegian, and Slovenian.
-- Suggest words with the letters of every language.
-- Installing a language takes far less memory, about 110 MB for Italian instead of 2.7 GB, and keeps
-  one file for each language. Run `tilde install` again after updating, because tilde 0.4.0 does not
-  read the languages that 0.3.0 installed.
-
-## 0.3.0
-
-- Check Catalan, French, Italian, Portuguese, and Spanish. `tilde add es` installs a language and adds
-  it to `tilde.toml`, `tilde install` installs the languages that `tilde.toml` names, and
-  `tilde languages` lists them. `tilde check` never uses the network.
+- Check 25 more languages, from Catalan to Turkish, with the regional forms of German and
+  Portuguese. `tilde add es` installs a language and adds it to `tilde.toml`, `tilde install`
+  installs the languages that `tilde.toml` names, and `tilde languages` lists them. `tilde check`
+  never uses the network.
+- Name a language by its locale or its cspell dictionary, like `de_DE`, `pl-PL`, or `no` for
+  Norwegian Bokmål.
+- Accept compound words, like `Spracheinstellungen`, in the languages that mark the parts they join,
+  and Turkish capitals, like `IŞIK` for `ışık`.
 - Set `languages` in an override to replace the main list in its files.
-- Set `require-accents = false` to accept words of installed languages without their accents, or
-  list the languages that need them, like `require-accents = ["fr"]`.
+- Set `require-accents = false` to accept words of installed languages without their accents, like
+  `cesky` for `český`, or list the languages that need them, like `require-accents = ["fr"]`.
 - `tilde import` sets up these languages, and the languages of each override, instead of pointing to
-  packages in `node_modules`. Run `tilde install` after it.
-- Suggest words with the accents of these languages, and read Catalan words like `col·lecció` whole.
+  packages in `node_modules`, and keeps the accent policy of the cspell packages for German, Danish,
+  Dutch, Norwegian, and Slovenian. Run `tilde install` after it.
+- Suggest words with the letters of these languages, and read Catalan words like `col·lecció` whole.
 - `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
   and `--exclude` options. It says so when scripts disagree or cannot be read.
+- Accept the words a project uses with `tilde ignore Kubernetes`, which adds them to `words` in
+  `tilde.toml` and starts one when there is none. `tilde words --plain` lists unknown words without
+  their counts, ready to review and pass to it.
+- Report words that a project forbids, even where a dictionary has them, with `flag-words`, like
+  `whitelist->allowlist`. Their findings have the rule `forbidden-word`. `tilde import` carries over
+  cspell's `flagWords`.
+- Agree with cspell on the projects it already passes:
+  - With `require-accents = false`, accents are optional in `words`, in word lists, and in every
+    dictionary, so `seleccion` matches `selección` and `Pérez` matches `Perez`. `tilde import` sets
+    it whenever cspell ignored accents, also without other languages.
+  - Read `FFprobe`, `JLkotlin`, and `WIDTHxHEIGHT` with their run of capitals kept whole when that
+    makes them known words.
+  - Skip alphabets like `ABC…xyz0123456789+/` and keys in URL-safe Base64.
+  - Accept npm hooks like `prelint` in `package.json`.
+  - Add the `aws` and `cryptocurrencies` dictionaries, which apply to every file.
+  - Match accents typed as separate combining marks, like a decomposed `Ángela`.
+- Prepare for tools that run tilde, like Quality:
+  - Each JSON finding has a `message` that names its rule and word. It leaves the suggestions out,
+    so it stays the same when dictionaries change, and a baseline can match on it.
+  - Naming `tilde.toml` or one of its word lists checks every file, since taking a word out of a
+    list can make it unknown anywhere. A tool that passes only the files that changed now catches
+    that.
+  - The README and the site describe what such a tool can rely on: arguments, exit codes, every
+    JSON field, and when the report's `version` changes.
 
 ## 0.2.1
 

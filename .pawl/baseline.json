@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "findings": {
+    "site/README.md": {
+      "pawl/format": 1
+    },
+    "site/scripts/generate-brand.mjs": {
+      "import/no-unresolved": 1
+    },
+    "site/scripts/generate-demo.mjs": {
+      "@typescript-eslint/no-unsafe-return": 1
+    },
+    "site/src/content/docs.md": {
+      "pawl/format": 1
+    }
+  },
+  "suppressions": {},
+  "tests": {}
+}

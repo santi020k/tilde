@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "changelog": "../scripts/changelog.mjs",
+  "commit": false,
+  "access": "restricted",
+  "baseBranch": "main",
+  "changedFilePatterns": ["src/**", "dictionaries/**", "Cargo.toml", "install.sh"],
+  "format": false,
+  "ignore": ["tilde-site"],
+  "privatePackages": {
+    "version": true,
+    "tag": false
+  }
+}

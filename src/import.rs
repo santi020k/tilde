@@ -81,6 +81,7 @@ struct Cspell {
     language: String,
     words: Vec<String>,
     ignore_words: Vec<String>,
+    flag_words: Vec<String>,
     ignore_paths: Vec<String>,
     ignore_reg_exp_list: Vec<String>,
     dictionaries: Vec<String>,
@@ -160,6 +161,8 @@ struct CspellOverride {
     words: Vec<String>,
     #[serde(default)]
     ignore_words: Vec<String>,
+    #[serde(default)]
+    flag_words: Vec<String>,
     #[serde(default)]
     ignore_reg_exp_list: Vec<String>,
     #[serde(default)]
@@ -336,6 +339,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             // An override that names the main languages may undo one before it.
             languages: replacement,
             words: entry.words.into_iter().chain(entry.ignore_words).collect(),
+            flag_words: entry.flag_words,
             ignore_patterns: translate_patterns(entry.ignore_reg_exp_list, &mut notes),
             use_dictionaries,
         });
@@ -393,6 +397,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             .into_iter()
             .chain(source.ignore_words)
             .collect(),
+        flag_words: source.flag_words,
         files,
         dictionaries,
         overrides,
@@ -405,8 +410,8 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             names.join(", ")
         ));
     }
+    // Without installed languages, cspell's own setting decides, which is off by default.
     let require_accents = match case_settings.last() {
-        _ if installable.is_empty() => Accents::default(),
         Some(required) => Accents::All(*required),
         None => {
             let strict: Vec<String> = installable
@@ -415,7 +420,9 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
                 .filter(|id| named_strict.contains(id))
                 .map(str::to_owned)
                 .collect();
-            if source.case_sensitive == Some(true) || strict.len() == installable.len() {
+            if source.case_sensitive == Some(true)
+                || (!strict.is_empty() && strict.len() == installable.len())
+            {
                 Accents::All(true)
             } else if strict.is_empty() {
                 Accents::All(false)
@@ -424,9 +431,19 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             }
         }
     };
+    let everywhere = require_accents.everywhere();
+    let dictionaries = config
+        .dictionaries
+        .into_iter()
+        .map(|dictionary| CustomDictionary {
+            require_accents: everywhere,
+            ..dictionary
+        })
+        .collect();
     Ok((
         Config {
             require_accents,
+            dictionaries,
             ..config
         },
         notes,
@@ -683,6 +700,7 @@ mod tests {
         .unwrap();
         let (config, notes) = import(&path).unwrap();
         assert_eq!(config.min_word_length, 5);
+        assert_eq!(config.flag_words, ["hte"]);
         assert!(config.files.hidden);
         assert_eq!(config.ignore_patterns, ["c2patool"]);
         assert_eq!(
@@ -698,7 +716,6 @@ mod tests {
         assert_eq!(
             notes[..notes.len() - 2],
             [
-                "setting `flagWords` was not carried over".to_owned(),
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),

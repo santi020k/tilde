@@ -15,6 +15,24 @@ pub struct Finding {
     /// One-based, in characters.
     pub column: usize,
     pub word: String,
+    pub rule: Rule,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Rule {
+    /// No dictionary and no setting accepts the word.
+    UnknownWord,
+    /// `flag-words` names the word.
+    ForbiddenWord,
+}
+
+impl Rule {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::UnknownWord => "unknown-word",
+            Self::ForbiddenWord => "forbidden-word",
+        }
+    }
 }
 
 /// Text that is written by machines: links, hashes, colors, keys, and escapes.
@@ -49,14 +67,19 @@ static MENTIONS_DIRECTIVE: LazyLock<RegexSet> = LazyLock::new(|| {
 });
 
 pub fn check(text: &str, rules: &Rules, scope: &Scope<'_>) -> Vec<Finding> {
-    let directives = Directives::read(text);
+    let directives = Directives::read(text, rules.require_accents);
+    let checks_flags = scope.flagged.iter().any(|flagged| !flagged.is_empty());
     let mut unknown: Vec<Word<'_>> = Vec::new();
+    let mut forbidden: Vec<Word<'_>> = Vec::new();
     for word in tokenize::words(text) {
+        if checks_flags {
+            collect_forbidden(word, scope, &directives.words, &mut forbidden);
+        }
         if word.text.len() >= rules.min_word_length {
             collect_unknown(word, text, rules, scope, &directives.words, &mut unknown);
         }
     }
-    if unknown.is_empty() {
+    if unknown.is_empty() && forbidden.is_empty() {
         return Vec::new();
     }
 
@@ -67,20 +90,70 @@ pub fn check(text: &str, rules: &Rules, scope: &Scope<'_>) -> Vec<Finding> {
         ignored.extend(pattern.find_iter(text).map(|found| found.range()));
     }
     let ignored = merge(ignored);
-    let mut lines = Lines::new(text);
-    unknown
+    // A forbidden word is reported as such, even where no dictionary has it either.
+    unknown.retain(|word| {
+        !forbidden
+            .iter()
+            .any(|flagged| flagged.offset == word.offset)
+    });
+    let unknown = unknown
         .into_iter()
-        .filter(|word| !covers(&ignored, word.offset))
         .filter(|word| !is_random(token_around(text, word)))
-        .map(|word| {
+        .map(|word| (word, Rule::UnknownWord));
+    let forbidden = forbidden
+        .into_iter()
+        .map(|word| (word, Rule::ForbiddenWord));
+    let mut found: Vec<_> = unknown
+        .chain(forbidden)
+        .filter(|(word, _)| !covers(&ignored, word.offset))
+        .collect();
+    found.sort_by_key(|(word, _)| word.offset);
+    let mut lines = Lines::new(text);
+    found
+        .into_iter()
+        .map(|(word, rule)| {
             let (line, column) = lines.position(word.offset);
             Finding {
                 line,
                 column,
                 word: word.text.to_owned(),
+                rule,
             }
         })
         .collect()
+}
+
+/// Finds the words and identifier parts that `flag-words` names, unless the file accepts them.
+fn collect_forbidden<'a>(
+    word: Word<'a>,
+    scope: &Scope<'_>,
+    extra: &WordSet,
+    forbidden: &mut Vec<Word<'a>>,
+) {
+    let is_forbidden = |part: &str| {
+        let lower = dictionary::normalize(part);
+        scope.flagged(&lower).is_some() && !extra.contains(&lower)
+    };
+    if is_forbidden(word.text) {
+        forbidden.push(word);
+        return;
+    }
+    let mut start = 0;
+    for piece in word.text.split(['\'', '’']) {
+        let parts: Vec<_> = tokenize::camel_parts(piece).collect();
+        if parts.len() > 1 || piece.len() < word.text.len() {
+            for (offset, part) in parts {
+                if is_forbidden(part) {
+                    forbidden.push(Word {
+                        offset: word.offset + start + offset,
+                        text: part,
+                    });
+                }
+            }
+        }
+        start += piece.len();
+        start += word.text[start..].chars().next().map_or(0, char::len_utf8);
+    }
 }
 
 fn collect_unknown<'a>(
@@ -91,7 +164,19 @@ fn collect_unknown<'a>(
     extra: &WordSet,
     unknown: &mut Vec<Word<'a>>,
 ) {
-    let known = |word: &str| is_known(word, scope, extra);
+    // Without required accents, `Pérez` passes where a dictionary has `Perez`, as in cspell.
+    let known = |word: &str| {
+        is_known(word, scope, extra)
+            || (!rules.require_accents && !word.is_ascii() && {
+                let lower = dictionary::normalize(word);
+                let plain: String = lower
+                    .chars()
+                    .map(dictionary::unaccented)
+                    .filter(|character| !tokenize::is_mark(*character))
+                    .collect();
+                plain != lower && is_known(&plain, scope, extra)
+            })
+    };
     if known(word.text) {
         return;
     }
@@ -117,6 +202,7 @@ fn collect_unknown<'a>(
             || tokenize::acronym_stem(part)
                 .is_some_and(|stem| stem.chars().count() < rules.min_word_length || known(stem))
             || is_repeated(part)
+            || tokenize::has_alphabet_run(part)
             || dictionary::is_compound(&dictionary::normalize(part))
     };
     if is_accepted(word.text) {
@@ -125,13 +211,16 @@ fn collect_unknown<'a>(
     let before = unknown.len();
     let mut start = 0;
     for piece in word.text.split(['\'', '’']) {
-        for (offset, part) in tokenize::camel_parts(piece) {
-            if !is_accepted(part) {
-                unknown.push(Word {
-                    offset: word.offset + start + offset,
-                    text: part,
-                });
-            }
+        let missing: Vec<_> = tokenize::camel_parts(piece)
+            .filter(|(_, part)| !is_accepted(part))
+            .collect();
+        // `FFprobe` and `WIDTHxHEIGHT` read right when a run of capitals stays whole.
+        let is_capital_run = || tokenize::capital_runs(piece).all(|(_, part)| is_accepted(part));
+        if !missing.is_empty() && !is_capital_run() {
+            unknown.extend(missing.into_iter().map(|(offset, part)| Word {
+                offset: word.offset + start + offset,
+                text: part,
+            }));
         }
         start += piece.len();
         start += word.text[start..].chars().next().map_or(0, char::len_utf8);
@@ -196,7 +285,8 @@ fn token_around<'a>(text: &'a str, word: &Word<'_>) -> &'a str {
     &text[start..end + length]
 }
 
-/// Keys and hashes: hex with a digit, or a long run that keeps switching between digits and cases.
+/// Keys and hashes: hex with a digit, or a long run that keeps switching between digits and
+/// cases. Base64 and its URL form may also break the run with `+`, `/`, `-`, and `_`.
 fn is_random(token: &str) -> bool {
     let kind = |character: char| {
         if character.is_numeric() {
@@ -207,19 +297,24 @@ fn is_random(token: &str) -> bool {
             2
         }
     };
+    let keeps_switching = |run: &str, shortest: usize| {
+        let characters: Vec<char> = run.chars().filter(|c| c.is_alphanumeric()).collect();
+        let switches = characters
+            .windows(2)
+            .filter(|pair| kind(pair[0]) != kind(pair[1]))
+            .count();
+        characters.len() >= shortest && switches * 3 >= characters.len()
+    };
+    let has_digit = |run: &&str| run.contains(|character: char| character.is_numeric());
+    let is_hex = |run: &str| run.len() >= 7 && run.bytes().all(|byte| byte.is_ascii_hexdigit());
     token
         .split(|character: char| !character.is_alphanumeric())
-        .filter(|run| run.contains(|character: char| character.is_numeric()))
-        .any(|run| {
-            let is_hex = run.len() >= 7 && run.bytes().all(|byte| byte.is_ascii_hexdigit());
-            let length = run.chars().count();
-            let switches = run
-                .chars()
-                .zip(run.chars().skip(1))
-                .filter(|(left, right)| kind(*left) != kind(*right))
-                .count();
-            is_hex || (length >= 16 && switches * 3 >= length)
-        })
+        .filter(has_digit)
+        .any(|run| is_hex(run) || keeps_switching(run, 16))
+        || token
+            .split(|character: char| !character.is_alphanumeric() && !"+/-_".contains(character))
+            .filter(has_digit)
+            .any(|run| keeps_switching(run, 24))
 }
 
 fn is_repeated(word: &str) -> bool {
@@ -228,15 +323,17 @@ fn is_repeated(word: &str) -> bool {
     characters.all(|character| Some(character) == first)
 }
 
-#[derive(Default)]
 struct Directives {
     words: WordSet,
     ignored: Vec<Range<usize>>,
 }
 
 impl Directives {
-    fn read(text: &str) -> Self {
-        let mut directives = Self::default();
+    fn read(text: &str, require_accents: bool) -> Self {
+        let mut directives = Self {
+            words: WordSet::empty(require_accents),
+            ignored: Vec::new(),
+        };
         if !MENTIONS_DIRECTIVE.is_match(text) {
             return directives;
         }
@@ -332,7 +429,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
-    use crate::config::{Config, Override};
+    use crate::config::{Accents, Config, Override};
 
     fn unknown_with(config: Config, path: &str, text: &str) -> Vec<String> {
         let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
@@ -359,7 +456,8 @@ mod tests {
             [Finding {
                 line: 2,
                 column: 9,
-                word: "recieve".to_owned()
+                word: "recieve".to_owned(),
+                rule: Rule::UnknownWord,
             }]
         );
     }
@@ -427,12 +525,95 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_run_of_capitals_whole_when_that_reads_better() {
+        assert_eq!(
+            unknown("FFprobe --viewport WIDTHxHEIGHT JLkotlin/jvm"),
+            Vec::<String>::new()
+        );
+        assert_eq!(unknown("HTMLDocumnet"), ["Documnet"]);
+    }
+
+    #[test]
+    fn skips_alphabets_and_encoded_keys() {
+        assert_eq!(
+            unknown(
+                "const base64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'"
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            unknown("'$1000$XLmOZk2yU-hYocyyhUYBUXtWSxbui_LZolXf8MfJE34'"),
+            Vec::<String>::new()
+        );
+        assert_eq!(unknown("the-recieve-step_2"), ["recieve"]);
+    }
+
+    #[test]
+    fn package_json_names_npm_hooks() {
+        let text = "{\n  \"scripts\": {\n    \"prelint\": \"astro sync\",\n    \"postqwxzy\": \"recieve\"\n  }\n}\n";
+        assert_eq!(
+            unknown_with(Config::default(), "apps/web/package.json", text),
+            ["recieve"]
+        );
+        assert_eq!(
+            unknown_with(Config::default(), "scripts.json", text),
+            ["prelint", "postqwxzy", "recieve"]
+        );
+    }
+
+    #[test]
+    fn accents_may_be_left_out_of_words_and_dictionaries() {
+        let config = |required| Config {
+            require_accents: Accents::All(required),
+            words: vec!["selección".to_owned()],
+            ..Config::default()
+        };
+        let text = "seleccion Pérez Pe\u{301}rez cafe\u{301}";
+        assert_eq!(
+            unknown_with(config(true), "a.md", text),
+            ["seleccion", "Pérez", "Pe\u{301}rez"]
+        );
+        assert_eq!(
+            unknown_with(config(false), "a.md", text),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn flagged_words_are_reported_even_when_known() {
+        let config = || Config {
+            flag_words: vec!["whitelist->allowlist".to_owned(), "hte".to_owned()],
+            ..Config::default()
+        };
+        let rules = Rules::compile(config(), PathBuf::from("/project")).unwrap();
+        let found = |text| {
+            check(text, &rules, &rules.scope(Path::new("a.md")))
+                .into_iter()
+                .map(|finding| (finding.word, finding.rule))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            found("Add hte user to the whitelistItems, not the recieve list."),
+            [
+                ("hte".to_owned(), Rule::ForbiddenWord),
+                ("whitelist".to_owned(), Rule::ForbiddenWord),
+                ("recieve".to_owned(), Rule::UnknownWord),
+            ]
+        );
+        assert_eq!(
+            found("// tilde: ignore whitelist\nwhitelist\nWhitelist // tilde: disable-line"),
+            []
+        );
+    }
+
+    #[test]
     fn an_override_replaces_the_languages_in_its_files() {
         let config = || Config {
             overrides: vec![Override {
                 files: vec!["docs/uk/".to_owned()],
                 languages: Some(vec!["en-GB".to_owned()]),
                 words: Vec::new(),
+                flag_words: Vec::new(),
                 ignore_patterns: Vec::new(),
                 use_dictionaries: Vec::new(),
             }],
@@ -455,6 +636,7 @@ mod tests {
                 files: vec!["docs/**".to_owned()],
                 languages: None,
                 words: vec!["qwxzy".to_owned()],
+                flag_words: Vec::new(),
                 ignore_patterns: Vec::new(),
                 use_dictionaries: Vec::new(),
             }],

@@ -26,6 +26,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+The `aws` and `cryptocurrencies` dictionaries come from `@cspell/dict-aws` and
+`@cspell/dict-cryptocurrencies`, under the MIT License above with these copyright notices:
+
+```text
+Copyright (c) 2019 Daniel Schroeder
+Copyright (c) 2020 Shane Fontaine
+```
+
 The US English dictionary derives from these word lists:
 
 ```text

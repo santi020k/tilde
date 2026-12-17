@@ -3,7 +3,7 @@ name: Deploy site
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/deploy-site.yml"]
+    paths: ["site/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/deploy-site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -69,6 +69,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$CLOUDFLARE_API_TOKEN"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Check the Doppler tilde/prd sync to the GitHub website-production environment}"
+          : "${CLOUDFLARE_API_TOKEN:?Check the Doppler tilde/prd sync to the GitHub website-production environment}"
           pnpm exec wrangler deploy

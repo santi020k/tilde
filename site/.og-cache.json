@@ -1,0 +1,19 @@
+{
+  "cacheKey": "preset-v6",
+  "entries": {
+    "index.webp": {
+      "baseDirectory": "public/og/pages",
+      "digest": "8e57700da707261e517b94561c8e1a03a045ee609cdb114b06b4a35cad9ac0bb",
+      "fingerprint": "b7a73e303e0de25c9186b1f18c913592e8f39b30e4ca39d6a01699e12dbca132",
+      "output": "index.webp"
+    },
+    "docs.webp": {
+      "baseDirectory": "public/og/pages",
+      "digest": "50ed0c99d6dd1ae878c3195d02cad11a50b29bdb6b5a40184ad8f99fcc7f44dd",
+      "fingerprint": "c54550c41b34ac001cff424f994dca0a5bc1e3d1bf2bd4e47f7c97af9de43487",
+      "output": "docs.webp"
+    }
+  },
+  "generatorVersion": "1.2.2",
+  "version": 3
+}

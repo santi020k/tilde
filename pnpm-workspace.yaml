@@ -1,0 +1,12 @@
+# The root is a package too, so that Changesets can raise tilde's version.
+packages:
+  - .
+  - site
+
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - "@santi020k/commitprompt@2.0.0"

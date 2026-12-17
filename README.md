@@ -5,9 +5,11 @@
   </picture>
 </h1>
 
-A fast spell checker for source code and documentation, made to run inside
-[quality](https://quality.santi020k.com). It is an early release, so its configuration and
-output may still change.
+A fast spell checker for source code and documentation. It reads identifiers the way they are
+written, knows the words of software, and checks thousands of files in under a second. Run it on
+its own, in CI, before a commit, or inside [Quality](https://quality.santi020k.com). It reads
+cspell configurations and comments, so a project can move from cspell with one command. It is an
+early release, so its configuration and output may still change before 1.0.
 
 ## Install
 
@@ -16,13 +18,13 @@ puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DI
 directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.4.0/install.sh | sh -s -- santi020k/tilde v0.4.0
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.4.0 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.5.0 --locked
 ```
 
 ## Use
@@ -31,11 +33,12 @@ cargo install --git https://github.com/santi020k/tilde --tag v0.4.0 --locked
 tilde check                # the whole project
 tilde check README.md src  # some of it
 tilde words                # each unknown word once, most frequent first
+tilde ignore Kubernetes    # accept a word that this project uses
 tilde add es               # check Spanish too
 ```
 
-`check` exits with 0 when every word is known, 1 when it finds unknown words, and 2 when it
-could not run.
+`check` exits with 0 when every word is known, 1 when it finds unknown or forbidden words, and 2
+when it could not run.
 
 ## Configuration
 
@@ -44,11 +47,12 @@ skipped, and unknown keys are errors.
 
 ```toml
 languages = ["en", "en-gb"]          # default: ["en"]
-require-accents = true               # in installed languages, or a list like ["fr"]
+require-accents = true               # false also accepts codigo, or a list like ["fr"]
 min-word-length = 4
 use-dictionaries = ["python"]        # in every file, whatever its extension
 ignore-patterns = ['build-\w+']
 words = ["frontmatter", "c2patool"]  # in any case
+flag-words = ["hte->the"]            # reported even when a dictionary has them
 
 [files]
 include = ["*.md", "/src/"]          # default: every file
@@ -63,11 +67,33 @@ path = "words.txt"
 files = ["docs/es/"]
 languages = ["es"]                   # instead of the main list
 words = ["quiubo"]
-ignore-patterns = ['slug: \S+']      # also use-dictionaries
+ignore-patterns = ['slug: \S+']      # also flag-words and use-dictionaries
 ```
 
-Built-in dictionaries: `en`, `en-gb`, `software`, `web`, `npm`, `rust`, `swift`, `kotlin`,
-`python`, and `shell`. `software` always applies, and the others follow the file extension.
+Built-in dictionaries: `en`, `en-gb`, `software`, `aws`, `cryptocurrencies`, `web`, `npm`, `rust`,
+`swift`, `kotlin`, `python`, and `shell`. `software`, `aws`, and `cryptocurrencies` always apply,
+and the others follow the file extension. In `package.json`, npm hooks like `prelint` are
+accepted.
+
+### Project words
+
+Every project uses words that no dictionary has, like product names and people. Accept them in
+one of three ways:
+
+- `tilde ignore <words>` adds them to `words` in `tilde.toml`, and starts one when there is none.
+  They match in any case.
+- A word list, one word per line, under `[[dictionaries]]`. A cspell project dictionary works as it
+  is.
+- A comment, `tilde: ignore <words>`, accepts them in its file only.
+
+On a first run, review what `tilde words` lists. When every word in it is right, accept them all:
+
+```sh
+tilde ignore $(tilde words --plain)
+```
+
+`flag-words` does the opposite: it reports a word even when a dictionary has it, with what to use
+instead after `->`. A finding of it has the rule `forbidden-word`.
 
 ### Languages
 
@@ -112,8 +138,8 @@ tilde languages   # lists every language, its license, and whether it is install
 Each tilde release names one exact cspell package for each language. `tilde install` downloads it
 from the npm registry, without Node, and checks its SHA-512 checksum. Languages are shared by all
 your projects, in `~/.cache/tilde`, or `%LOCALAPPDATA%\tilde` on Windows. `tilde check` never
-downloads: when a language is missing, it exits with 2. After an update of tilde, run
-`tilde install` again.
+downloads: when a language is missing, it exits with 2. When an update of tilde moves a language to
+a newer package, `tilde check` says so, and `tilde install` gets it.
 A language that marks the parts of its compound words, like German, Dutch, and the Nordic
 languages, also accepts the words they join, like `Spracheinstellungen`.
 
@@ -126,9 +152,11 @@ files = ["docs/es/"]
 languages = ["es"]
 ```
 
-With `require-accents = false` at the top of `tilde.toml`, `codigo` is accepted as well as
-`código`, and `cesky` as well as `český`. A list, like `require-accents = ["fr"]`, requires accents
-only in those languages.
+With `require-accents = false` at the top of `tilde.toml`, accents are optional everywhere: `codigo`
+is accepted as well as `código`, and `cesky` as well as `český`, in installed languages and in
+`words`, and `Pérez` matches `Perez` in English. A list, like `require-accents = ["fr"]`, requires
+accents only in those languages and leaves them optional everywhere else. `tilde import` sets it
+when cspell ignored accents.
 
 `TILDE_CACHE_DIR` moves the directory for languages, and `TILDE_NPM_REGISTRY` downloads from a
 mirror of the registry. For a language that is not listed, add a word list or a cspell dictionary
@@ -140,16 +168,55 @@ In a file, `tilde: ignore <words>`, `tilde: disable-line`, `tilde: disable-next-
 `tilde: disable`, and `tilde: enable` work in any comment. The same directives written with
 `cspell:` work too.
 
+## In CI
+
+In GitHub Actions, without Quality:
+
+```yaml
+- name: Install tilde
+  run: |
+    curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.5.0/install.sh | sh -s -- santi020k/tilde v0.5.0
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+- run: tilde install
+- run: tilde check --format github
+```
+
+`tilde install` does nothing when `tilde.toml` names only built-in languages.
+
+## Before a commit
+
+Files named on the command line follow `tilde.toml` too, so a hook can pass every staged file. With
+[lint-staged](https://github.com/lint-staged/lint-staged):
+
+```json
+{
+  "lint-staged": {
+    "*": "tilde check"
+  }
+}
+```
+
 ## Moving from cspell
 
-`tilde import cspell.config.yaml` writes `tilde.toml` and lists what did not carry over. Languages
-keep the accent policy that cspell applied. The files to check come from `files` in that
-configuration, or else from the cspell script in the `package.json` beside it.
+```sh
+tilde import cspell.config.yaml   # writes tilde.toml and lists what did not carry over
+tilde install                     # downloads the languages it names
+tilde check
+```
+
+The import carries over the languages and the accent policy that cspell applied, `words`,
+`ignoreWords`, `flagWords`, `dictionaryDefinitions`, `ignorePaths`, `ignoreRegExpList`,
+`overrides`, `files`, `minWordLength`, and `enableGlobDot`. Without `files`, it takes the files to
+check from the cspell script in the `package.json` beside the configuration. `cspell:` comments
+keep working, so no file needs to change.
+
+When `tilde check` agrees, remove cspell: its configuration and `.cspellcache`, the package and its
+scripts, and any recommendation of its editor extension, which would underline the project's words
+without its configuration.
 
 ## Quality
 
-Quality 4 detects `tilde.toml` and runs tilde on its own. In Quality 3, add it as a task in
-`quality.yml`:
+[Quality](https://quality.santi020k.com) runs tilde as a task in `quality.yml`:
 
 ```yaml
 tasks:
@@ -159,14 +226,76 @@ tasks:
     args: [check, --format, github]
     parser: github-annotations
     required: true
-    inputs: ["."]
 ```
 
-`--format json` prints one object per finding and ends with a summary that counts them, so a
-reader can refuse a report that was cut short.
+The task declares no `inputs`, so Quality runs it every time instead of reusing a cached pass. A
+whole project takes tilde well under a second, and an update of tilde then never meets a result
+from the version before. When `tilde.toml` names a language that is not built in, run
+`tilde install` before Quality in CI.
+
+## From another tool
+
+Editors, hooks, and tools like Quality can rely on this:
+
+- Run `tilde check --format json` from the directory that paths in the report should start from,
+  with files or directories after it, or nothing to check everything. tilde reads the nearest
+  `tilde.toml` at or above that directory.
+- Named files follow `files` in `tilde.toml`, and binary files are skipped. Naming `tilde.toml` or
+  one of its word lists checks every file, because a change there can turn a word unknown anywhere,
+  so a tool can pass the files that changed and nothing more.
+- It exits with 0 when every word is known, 1 when it finds words, and 2 when it cannot run. With 2
+  there is no report, and standard error says why, like a language to install.
+
+Each line of the report is a JSON object. A finding:
+
+```jsonl
+{"type":"finding","path":"docs/a.md","line":3,"column":4,"rule":"unknown-word","word":"recieve","message":"Unknown word `recieve`","suggestions":["receive","relieve"]}
+```
+
+`path` uses `/` on every system and starts from the directory tilde ran in. `line` and `column`
+count from 1, and `column` counts characters. `rule` is `unknown-word` or `forbidden-word`, and for
+a forbidden word `suggestions` are the replacements in `flag-words`. `message` leaves the
+suggestions out, so it stays the same when dictionaries change: use it to match findings across
+versions, as a baseline does.
+
+The summary comes last:
+
+```jsonl
+{"type":"summary","version":1,"files":12,"findings":1}
+```
+
+`files` counts the files checked. A report that has no summary, or whose summary counts other
+findings, was cut short.
+
+Later versions may add fields and rules, so ignore the ones you do not know. `version` changes only
+when a field changes meaning or goes away.
+
+`tilde install` downloads the languages that `tilde.toml` names and does nothing when there are
+none, so CI can always run it. It keeps them in `TILDE_CACHE_DIR`, by default `~/.cache/tilde` or
+`%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs. `tilde --version` prints the
+version, like `tilde 0.5.0`.
+
+To accept a word that a finding names, run `tilde ignore <word>`.
 
 ## Dictionaries
 
 `dictionaries/build.sh` rebuilds the embedded dictionaries from installed cspell packages. Add
 words that the upstream lists lack to `dictionaries/extra.txt`. See
 [THIRD_PARTY.md](THIRD_PARTY.md) for licenses.
+
+Before a release, `scripts/parity.sh <projects>` runs tilde beside cspell on projects that use
+cspell, without changing them, and exits with 1 when tilde finds words in a project that cspell
+passes.
+
+## Releasing
+
+A pull request that changes what users get adds a change file with `pnpm changeset`, as
+[.changeset/README.md](.changeset/README.md) describes. Once it merges, the Release PR workflow
+opens or updates a pull request named `chore: release tilde`, which raises the version from the
+pending change files and writes their entries into [CHANGELOG.md](CHANGELOG.md). Merging that pull
+request builds and tests tilde for every platform, then publishes the GitHub release with the
+version's changelog section as its notes.
+
+`pnpm version-packages` prepares the same version locally. It sets the version in `package.json`,
+`Cargo.toml`, `Cargo.lock`, and the install commands in this README, `install.sh`, and on the site.
+`pnpm check:versions` checks that they agree, and CI runs it on every pull request.

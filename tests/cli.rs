@@ -30,6 +30,8 @@ fn json_ends_with_a_summary_that_counts_the_findings() {
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["path"], "a.md");
     assert_eq!(lines[0]["column"], 4);
+    // The message leaves out the suggestions, so it stays the same when dictionaries change.
+    assert_eq!(lines[0]["message"], "Unknown word `recieve`");
     assert_eq!(
         lines[1],
         serde_json::json!({"type": "summary", "version": 1, "files": 2, "findings": 1})
@@ -336,4 +338,123 @@ fn installs_every_language() {
         let checked = run(&["check"]);
         assert!(checked.status.success(), "{language}: {checked:?}");
     }
+}
+
+#[test]
+fn ignore_adds_words_to_the_nearest_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "# Team words\nwords = [\"alpha\"]\n",
+    );
+    write(temp.path(), "docs/a.md", "Qwxzy and zzqx.\n");
+    let docs = temp.path().join("docs");
+    assert_eq!(tilde(&docs, &["check"]).status.code(), Some(1));
+    let words = tilde(&docs, &["words", "--plain"]);
+    assert_eq!(String::from_utf8(words.stdout).unwrap(), "qwxzy\nzzqx\n");
+
+    let output = tilde(&docs, &["ignore", "Qwxzy", "zzqx", "alpha"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("tilde.toml")).unwrap(),
+        "# Team words\nwords = [\"alpha\", \"Qwxzy\", \"zzqx\"]\n"
+    );
+    assert_eq!(tilde(&docs, &["check"]).status.code(), Some(0));
+
+    let again = tilde(&docs, &["ignore", "QWXZY"]);
+    assert!(
+        String::from_utf8(again.stderr)
+            .unwrap()
+            .contains("already accepts")
+    );
+}
+
+#[test]
+fn ignore_starts_a_configuration_where_there_is_none() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path(), "a.md", "Qwxzy\n");
+    assert_eq!(
+        tilde(temp.path(), &["ignore", "qwxzy"]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join("tilde.toml")).unwrap(),
+        "words = [\"qwxzy\"]\n"
+    );
+    assert_eq!(tilde(temp.path(), &["check"]).status.code(), Some(0));
+}
+
+#[test]
+fn forbidden_words_name_their_rule_and_replacements() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "flag-words = [\"whitelist->allowlist\"]\n",
+    );
+    write(temp.path(), "a.md", "Use the whitelist.\n");
+    let output = tilde(temp.path(), &["check", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let finding: serde_json::Value = serde_json::from_str(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(finding["rule"], "forbidden-word");
+    assert_eq!(finding["word"], "whitelist");
+    assert_eq!(finding["message"], "Forbidden word `whitelist`");
+    assert_eq!(finding["suggestions"], serde_json::json!(["allowlist"]));
+
+    let human = tilde(temp.path(), &["check"]);
+    assert_eq!(
+        String::from_utf8(human.stdout).unwrap(),
+        "a.md:1:9: forbidden word `whitelist` (did you mean allowlist?)\n"
+    );
+    let github = tilde(temp.path(), &["check", "--format", "github"]);
+    assert_eq!(
+        String::from_utf8(github.stdout).unwrap(),
+        "::warning file=a.md,line=1,col=9,title=forbidden-word::Forbidden word `whitelist`; did you mean allowlist?\n"
+    );
+    let words = tilde(temp.path(), &["words"]);
+    assert_eq!(String::from_utf8(words.stdout).unwrap(), "");
+}
+
+#[test]
+fn naming_the_configuration_or_a_word_list_checks_every_file() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[[dictionaries]]\nname = \"team\"\npath = \"words/team.txt\"\n",
+    );
+    write(temp.path(), "words/team.txt", "qwxzy\n");
+    write(temp.path(), "a.md", "We met Qwxzy.\n");
+    write(temp.path(), "b.md", "We recieve it.\n");
+    let findings = |args: &[&str]| {
+        let mut args = args.to_vec();
+        args.splice(0..0, ["check", "--format", "json"]);
+        let output = tilde(temp.path(), &args);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let summary: serde_json::Value =
+            serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+        summary["findings"].as_u64().unwrap()
+    };
+    assert_eq!(findings(&["a.md"]), 0);
+
+    // A word taken out of a list may now be unknown in any file, not only in the list.
+    write(temp.path(), "words/team.txt", "other\n");
+    assert_eq!(findings(&["a.md"]), 1);
+    assert_eq!(findings(&["./words/team.txt"]), 2);
+    assert_eq!(findings(&["tilde.toml"]), 2);
+
+    let human = tilde(temp.path(), &["check", "words/../tilde.toml"]);
+    assert!(
+        String::from_utf8(human.stderr)
+            .unwrap()
+            .contains("note: words/../tilde.toml applies to every file")
+    );
 }

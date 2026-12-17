@@ -7,7 +7,8 @@ pub struct Word<'a> {
     pub text: &'a str,
 }
 
-fn is_mark(character: char) -> bool {
+/// A combining accent, like the one in `e\u{301}`.
+pub fn is_mark(character: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&character)
 }
 
@@ -62,6 +63,16 @@ pub fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
 
 /// Splits `parseHTMLNode` into `parse`, `HTML`, and `Node`.
 pub fn camel_parts(word: &str) -> impl Iterator<Item = (usize, &str)> {
+    split_camel(word, false)
+}
+
+/// Splits like `camel_parts`, but keeps a run of capitals whole: `FFprobe` is `FF` and `probe`,
+/// and `WIDTHxHEIGHT` is `WIDTH`, `x`, and `HEIGHT`. A word that fails one way may pass the other.
+pub fn capital_runs(word: &str) -> impl Iterator<Item = (usize, &str)> {
+    split_camel(word, true)
+}
+
+fn split_camel(word: &str, keep_capitals: bool) -> impl Iterator<Item = (usize, &str)> {
     let mut start = 0;
     let mut finished = word.is_empty();
     std::iter::from_fn(move || {
@@ -70,27 +81,54 @@ pub fn camel_parts(word: &str) -> impl Iterator<Item = (usize, &str)> {
         }
         let rest = &word[start..];
         let mut previous: Option<char> = None;
+        let mut before_previous: Option<char> = None;
         let mut characters = rest.char_indices().peekable();
         while let Some((index, character)) = characters.next() {
             if let Some(previous) = previous {
                 let next_is_lower = characters
                     .peek()
                     .is_some_and(|(_, next)| next.is_lowercase());
-                if character.is_uppercase()
-                    && (previous.is_lowercase() || (previous.is_uppercase() && next_is_lower))
-                {
+                let splits = if keep_capitals {
+                    (character.is_uppercase() && previous.is_lowercase())
+                        || (character.is_lowercase()
+                            && previous.is_uppercase()
+                            && before_previous.is_some_and(char::is_uppercase))
+                } else {
+                    character.is_uppercase()
+                        && (previous.is_lowercase() || (previous.is_uppercase() && next_is_lower))
+                };
+                if splits {
                     let part = (start, &rest[..index]);
                     start += index;
                     return Some(part);
                 }
             }
             if !is_mark(character) {
+                before_previous = previous;
                 previous = Some(character);
             }
         }
         finished = true;
         Some((start, rest))
     })
+}
+
+/// Six or more letters in alphabetical order, like the `abcdef` of a character set. No word
+/// has them, so the run is a list of letters rather than a misspelling.
+pub fn has_alphabet_run(word: &str) -> bool {
+    let mut run = 1;
+    let mut previous: Option<u8> = None;
+    for byte in word.bytes().map(|byte| byte.to_ascii_lowercase()) {
+        run = match previous {
+            Some(previous) if byte.is_ascii_lowercase() && previous + 1 == byte => run + 1,
+            _ => 1,
+        };
+        if run >= 6 {
+            return true;
+        }
+        previous = Some(byte);
+    }
+    false
 }
 
 /// The acronym in an inflected one: `URL` for `URLs`, `PR` for `PRed`.
@@ -145,6 +183,30 @@ mod tests {
         assert_eq!(parts("HTML"), ["HTML"]);
         assert_eq!(parts("añoÚltimo"), ["año", "Último"]);
         assert!(parts("").is_empty());
+    }
+
+    #[test]
+    fn keeps_runs_of_capitals_whole_on_request() {
+        let runs = |word| capital_runs(word).map(|(_, part)| part).collect::<Vec<_>>();
+        assert_eq!(runs("FFprobe"), ["FF", "probe"]);
+        assert_eq!(runs("WIDTHxHEIGHT"), ["WIDTH", "x", "HEIGHT"]);
+        assert_eq!(runs("JLkotlin"), ["JL", "kotlin"]);
+        assert_eq!(runs("getUserName"), ["get", "User", "Name"]);
+        assert_eq!(runs("HTML"), ["HTML"]);
+        assert_eq!(
+            capital_runs("WIDTHxHEIGHT")
+                .map(|(offset, _)| offset)
+                .collect::<Vec<_>>(),
+            [0, 5, 6]
+        );
+    }
+
+    #[test]
+    fn finds_runs_of_the_alphabet() {
+        assert!(has_alphabet_run("Zabcdefghijklmnopqrstuvwxyz"));
+        assert!(has_alphabet_run("UVWXYZ"));
+        assert!(!has_alphabet_run("abcde"));
+        assert!(!has_alphabet_run("definitely"));
     }
 
     #[test]

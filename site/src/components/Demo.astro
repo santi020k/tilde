@@ -3,18 +3,21 @@ import source from "../demo/cache.rs?raw";
 import findings from "../demo/findings.json";
 
 // Cuts each line around the words that tilde reported, using its own line and column numbers.
-const lines = source.trimEnd().split("\n").map((text, index) => {
-  const parts: { text: string; finding?: number }[] = [];
-  let position = 0;
-  findings.forEach((finding, id) => {
-    if (finding.line !== index + 1) return;
-    const start = finding.column - 1;
-    parts.push({ text: text.slice(position, start) }, { text: finding.word, finding: id });
-    position = start + finding.word.length;
+const lines = source
+  .trimEnd()
+  .split("\n")
+  .map((text, index) => {
+    const parts: { text: string; finding?: number }[] = [];
+    let position = 0;
+    findings.forEach((finding, id) => {
+      if (finding.line !== index + 1) return;
+      const start = finding.column - 1;
+      parts.push({ text: text.slice(position, start) }, { text: finding.word, finding: id });
+      position = start + finding.word.length;
+    });
+    parts.push({ text: text.slice(position) });
+    return { parts, comment: text.trimStart().startsWith("//") };
   });
-  parts.push({ text: text.slice(position) });
-  return { parts, comment: text.trimStart().startsWith("//") };
-});
 const summary = (count: number) => `${count} unknown ${count === 1 ? "word" : "words"}`;
 ---
 

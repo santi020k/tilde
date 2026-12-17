@@ -507,20 +507,17 @@ mod tests {
             ("en-US", "en"),
             ("pt_BR", "pt-br"),
             ("pt", "pt"),
+            ("de_DE", "de"),
+            ("no", "nb"),
+            ("pl_PL", "pl"),
+            ("sr-Latn", "sr-latn"),
+            ("sr-Latn-RS", "sr-latn"),
         ] {
             assert_eq!(find(name).unwrap().id(), id);
         }
         assert!(find("tlh").is_none());
         let error = require("tlh").err().unwrap().to_string();
         assert!(error.contains("tilde has en, en-gb, ca, "));
-        for (alias, id) in [
-            ("de_DE", "de"),
-            ("no", "nb"),
-            ("pl_PL", "pl"),
-            ("sr-Latn", "sr-latn"),
-        ] {
-            assert_eq!(find(alias).unwrap().id(), id, "{alias}");
-        }
     }
 
     #[test]
