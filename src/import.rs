@@ -334,11 +334,13 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let ignore_patterns = translate_patterns(source.ignore_reg_exp_list, &mut notes);
-    let include: Vec<_> = globs(&source.files, &mut notes)
+    // In `files`, `!` leaves files out, wherever they are.
+    let (left_out, selected): (Vec<_>, Vec<_>) = globs(&source.files, &mut notes)
         .into_iter()
-        .map(rooted)
-        .collect();
-    let exclude = globs(&source.ignore_paths, &mut notes);
+        .partition(|glob| glob.starts_with('!'));
+    let include: Vec<_> = selected.into_iter().map(rooted).collect();
+    let mut exclude = globs(&source.ignore_paths, &mut notes);
+    exclude.extend(left_out.iter().map(|glob| glob[1..].to_owned()));
     if !source.enable_glob_dot {
         for glob in include.iter().filter(|glob| names_hidden_path(glob)) {
             notes.push(format!(
@@ -433,11 +435,7 @@ fn locales(list: &str) -> impl Iterator<Item = String> + '_ {
 fn globs(globs: &[String], notes: &mut Vec<String>) -> Vec<String> {
     let mut translated = Vec::new();
     for glob in globs {
-        // Extended globs, like `!(*.test).ts`, have no `.gitignore` equivalent.
-        if ["!(", "@(", "+(", "*(", "?("]
-            .iter()
-            .any(|open| glob.contains(open))
-        {
+        if is_unsupported(glob) {
             notes.push(format!("file pattern `{glob}` is not supported"));
             continue;
         }
@@ -455,29 +453,45 @@ fn globs(globs: &[String], notes: &mut Vec<String>) -> Vec<String> {
 
 /// cspell matches `files` from the root, where `.gitignore` syntax matches a name at any depth.
 fn rooted(glob: String) -> String {
-    let (negation, path) = match glob.strip_prefix('!') {
-        Some(path) => ("!", path),
-        None => ("", glob.as_str()),
-    };
-    if path.starts_with('/') || path.starts_with("**") {
+    if glob.starts_with('/') || glob.starts_with("**") {
         glob
     } else {
-        format!("{negation}/{path}")
+        format!("/{glob}")
     }
 }
 
 fn names_hidden_path(glob: &str) -> bool {
-    !glob.starts_with('!')
-        && glob
-            .split('/')
-            .any(|part| part.starts_with('.') && part != "." && part != "..")
+    glob.split('/')
+        .any(|part| part.starts_with('.') && part != "." && part != "..")
 }
 
-/// `.gitignore` patterns have no `{a,b}`, so each choice becomes its own pattern.
+/// `.gitignore` patterns have no `{a,b}`, so each choice becomes its own pattern. Braces without
+/// choices, like `{draft}`, are part of the name.
 fn braces(glob: &str) -> Vec<String> {
-    let Some(open) = glob.find('{') else {
-        return vec![glob.to_owned()];
-    };
+    for (open, _) in glob.match_indices('{') {
+        if glob[..open].ends_with('\\') {
+            continue;
+        }
+        if let Some((choices, close)) = choices(glob, open) {
+            let (before, after) = (&glob[..open], &glob[close + 1..]);
+            return choices
+                .iter()
+                .flat_map(|choice| braces(&format!("{before}{choice}{after}")))
+                .collect();
+        }
+    }
+    let mut literal = String::new();
+    for character in glob.chars() {
+        if matches!(character, '{' | '}') && !literal.ends_with('\\') {
+            literal.push('\\');
+        }
+        literal.push(character);
+    }
+    vec![literal]
+}
+
+/// The choices of the group that opens at `open`, and where it closes.
+fn choices(glob: &str, open: usize) -> Option<(Vec<&str>, usize)> {
     let mut depth = 0;
     let mut start = open + 1;
     let mut choices = Vec::new();
@@ -491,23 +505,34 @@ fn braces(glob: &str) -> Vec<String> {
             '}' => {
                 depth -= 1;
                 if depth == 0 {
+                    if choices.is_empty() {
+                        return None;
+                    }
                     choices.push(&glob[start..index]);
-                    let (before, after) = (&glob[..open], &glob[index + 1..]);
-                    return choices
-                        .iter()
-                        .flat_map(|choice| braces(&format!("{before}{choice}{after}")))
-                        .collect();
+                    return Some((choices, index));
                 }
             }
             _ => {}
         }
     }
-    vec![glob.to_owned()]
+    None
+}
+
+/// Whether a glob uses syntax with no `.gitignore` equivalent: `!(*.test).ts` or `{1..3}`.
+fn is_unsupported(glob: &str) -> bool {
+    let extended = ["!(", "@(", "+(", "*(", "?("];
+    let range = glob.split('{').skip(1).any(|group| {
+        group
+            .split_once('}')
+            .is_some_and(|(body, _)| body.split(',').any(|choice| choice.contains("..")))
+    });
+    range || extended.iter().any(|open| glob.contains(open))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Rules;
 
     #[test]
     fn translates_a_cspell_configuration() {
@@ -608,6 +633,28 @@ mod tests {
                 "`/.github/**/*.yml` selects hidden files, which tilde checks only with `hidden = true` under `[files]`",
             ]
         );
+    }
+
+    #[test]
+    fn file_patterns_select_the_files_that_cspell_would() {
+        let (config, notes) = import_text(
+            "files: ['**/*.md', '!fixtures', 'src/note{book}.ts', 'src/{x{1,2}}.ts', 'src/file{1..3}.ts']\n",
+        );
+        assert_eq!(config.files.exclude, ["fixtures"]);
+        assert_eq!(notes, ["file pattern `src/file{1..3}.ts` is not supported"]);
+        let rules = Rules::compile(config, PathBuf::from("/project")).unwrap();
+        for (path, checked) in [
+            ("docs/a.md", true),
+            ("fixtures/a.md", false),
+            ("docs/fixtures/a.md", false),
+            ("src/note{book}.ts", true),
+            ("src/notebook.ts", false),
+            ("src/{x1}.ts", true),
+            ("src/{x2}.ts", true),
+            ("src/x1.ts", false),
+        ] {
+            assert_eq!(rules.excludes(Path::new(path), false), !checked, "{path}");
+        }
     }
 
     #[test]

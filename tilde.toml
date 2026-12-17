@@ -8,6 +8,7 @@ exclude = ["THIRD_PARTY.md", "dictionaries/", "site/src/demo/"]
 [[overrides]]
 files = ["src/", "tests/"]
 words = [
+  "aujourd",
   "doesn",
   "ized",
   "pageqwxzy",

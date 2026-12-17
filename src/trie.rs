@@ -75,6 +75,23 @@ impl Trie {
         self.nodes[ROOT as usize].child('~').is_some()
     }
 
+    /// Looks up a word whose letters may each differ from the dictionary's as `fold` allows.
+    pub fn contains_folded(&self, word: &str, fold: impl Fn(char) -> char + Copy) -> bool {
+        self.folded(ROOT, word, fold)
+    }
+
+    fn folded(&self, node: u32, rest: &str, fold: impl Fn(char) -> char + Copy) -> bool {
+        let node = &self.nodes[node as usize];
+        let mut characters = rest.chars();
+        let Some(character) = characters.next() else {
+            return node.end;
+        };
+        node.children.iter().any(|(edge, next)| {
+            (*edge == character || fold(*edge) == character)
+                && self.folded(*next, characters.as_str(), fold)
+        })
+    }
+
     pub fn for_each_word(&self, visit: &mut impl FnMut(&str)) {
         self.walk(ROOT, &mut String::new(), visit);
     }

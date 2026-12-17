@@ -28,8 +28,13 @@ impl Dictionary {
                 trie.contains(lower)
                     || (word != lower && trie.contains(word))
                     || trie.contains(&capitalized(lower))
-                    // cspell files each word again after `~`, without case or accents.
-                    || (!require_accents && trie.contains(&format!("~{lower}")))
+                    // cspell usually files each word again after `~`, without case or accents.
+                    || (!require_accents
+                        && if trie.has_unaccented() {
+                            trie.contains(&format!("~{lower}"))
+                        } else {
+                            trie.contains_folded(lower, unaccented)
+                        })
             }
         }
     }
@@ -40,27 +45,20 @@ impl Dictionary {
         if Trie::is_trie(&text) {
             let trie =
                 Trie::parse(&text).with_context(|| format!("could not read {}", path.display()))?;
-            if require_accents || trie.has_unaccented() {
-                return Ok(Self::Trie {
-                    trie,
-                    require_accents,
-                });
-            }
-            let mut words = HashSet::new();
-            trie.for_each_word(&mut |word| {
-                // `!` marks a forbidden word.
-                if word.chars().all(is_word_character) {
-                    words.insert(normalize(word));
-                }
+            return Ok(Self::Trie {
+                trie,
+                require_accents,
             });
-            return Ok(Self::Words(with_unaccented(words)));
         }
-        let words = word_list(&text).collect();
-        Ok(Self::Words(if require_accents {
-            words
-        } else {
-            with_unaccented(words)
-        }))
+        let mut words: HashSet<String> = word_list(&text).collect();
+        if !require_accents {
+            let without_accents: Vec<String> = words
+                .iter()
+                .map(|word| word.chars().map(unaccented).collect())
+                .collect();
+            words.extend(without_accents);
+        }
+        Ok(Self::Words(words))
     }
 }
 
@@ -167,27 +165,19 @@ pub fn normalize(word: &str) -> String {
     word.replace('’', "'").to_lowercase()
 }
 
-/// Adds each word again without its accents.
-fn with_unaccented(mut words: HashSet<String>) -> HashSet<String> {
-    let unaccented: Vec<String> = words.iter().map(|word| without_accents(word)).collect();
-    words.extend(unaccented);
-    words
-}
-
-/// Drops the accents of Western European languages from a lowercase word.
-fn without_accents(word: &str) -> String {
-    word.chars()
-        .map(|character| match character {
-            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ñ' => 'n',
-            'ç' => 'c',
-            other => other,
-        })
-        .collect()
+/// Lowercases a letter and drops its accent, for Western European languages.
+fn unaccented(character: char) -> char {
+    let lower = character.to_lowercase().next().unwrap_or(character);
+    match lower {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        other => other,
+    }
 }
 
 fn is_word_character(character: char) -> bool {
@@ -271,6 +261,18 @@ mod tests {
             assert!(lenient.contains("código", "código"));
             assert!(!lenient.contains("cadigo", "cadigo"));
         }
+    }
+
+    #[test]
+    fn optional_accents_keep_every_strict_match() {
+        for word in ["aujourd’hui", "cafe\u{301}"] {
+            let trie = format!("TrieXv3\nbase=10\n__DATA__\n{word}$");
+            assert!(load(&trie, true).contains(word, word));
+            assert!(load(&trie, false).contains(word, word));
+        }
+        // A malformed trie may loop, and a lookup in it still ends.
+        let cyclic = load("TrieXv3\nbase=10\n__DATA__\nab#1;", false);
+        assert!(!cyclic.contains("abab", "abab"));
     }
 
     #[test]
