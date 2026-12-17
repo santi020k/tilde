@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::config::{Config, CustomDictionary, Files, Override};
+use crate::config::{Accents, Config, CustomDictionary, Files, Override};
 use crate::dictionary;
 use crate::language::{self, Known};
 use crate::script::{self, Scripts};
@@ -189,7 +189,9 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
 
     // cspell's `caseSensitive` covers accents too. Some packages turn it on when the
     // configuration names their language.
-    let is_strict = std::iter::once(&source.language)
+    // cspell's `caseSensitive` covers accents too. These packages turn it on where a
+    // configuration names their language, and only for that language's words there.
+    let named_strict: Vec<&str> = std::iter::once(&source.language)
         .chain(
             source
                 .overrides
@@ -198,26 +200,21 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         )
         .flat_map(|names| locales(names))
         .filter_map(|name| language::find(&name))
-        .any(|known| needs_accents(known.id()));
+        .map(Known::id)
+        .filter(|id| needs_accents(id))
+        .collect();
     let case_settings: Vec<bool> = source
         .language_settings
         .iter()
         .filter(|setting| setting.applies(&source.language))
         .filter_map(|setting| setting.case_sensitive)
         .collect();
-    let require_accents = case_settings
-        .last()
-        .copied()
-        .or_else(|| is_strict.then_some(true))
-        .or(source.case_sensitive)
-        .unwrap_or(false);
     if case_settings.last().copied().or(source.case_sensitive) == Some(true) {
         notes.push(
             "tilde accepts words in any case, so `caseSensitive` carries over only as whether installed languages need their accents"
                 .to_owned(),
         );
     }
-    let is_inferred = case_settings.is_empty() && source.case_sensitive != Some(true);
     if languages.is_empty() {
         languages.push("en".to_owned());
     }
@@ -385,7 +382,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
 
     let config = Config {
         languages,
-        require_accents: true,
+        require_accents: Accents::default(),
         min_word_length: source
             .min_word_length
             .unwrap_or(Config::default().min_word_length),
@@ -408,25 +405,28 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
             names.join(", ")
         ));
     }
-    let is_lenient = |scope: &Vec<String>| {
-        let covers = |id: &String| installable.iter().any(|language| language.id == id);
-        scope.iter().any(covers) && !scope.iter().any(|id| needs_accents(id))
+    let require_accents = match case_settings.last() {
+        _ if installable.is_empty() => Accents::default(),
+        Some(required) => Accents::All(*required),
+        None => {
+            let strict: Vec<String> = installable
+                .iter()
+                .map(|language| language.id)
+                .filter(|id| named_strict.contains(id))
+                .map(str::to_owned)
+                .collect();
+            if source.case_sensitive == Some(true) || strict.len() == installable.len() {
+                Accents::All(true)
+            } else if strict.is_empty() {
+                Accents::All(false)
+            } else {
+                Accents::Only(strict)
+            }
+        }
     };
-    let mut scopes = std::iter::once(&config.languages).chain(
-        config
-            .overrides
-            .iter()
-            .filter_map(|entry| entry.languages.as_ref()),
-    );
-    if require_accents && is_inferred && scopes.any(is_lenient) {
-        notes.push(
-            "cspell required accents only in some files, and tilde now requires them in every installed language; `require-accents = false` accepts words without them"
-                .to_owned(),
-        );
-    }
     Ok((
         Config {
-            require_accents: require_accents || installable.is_empty(),
+            require_accents,
             ..config
         },
         notes,
@@ -865,13 +865,17 @@ mod tests {
             import(&path).unwrap().0.require_accents
         };
         // German's package turns on `caseSensitive`, and Swedish's does not.
-        assert!(require_accents("en,de"));
-        assert!(!require_accents("en,sv"));
+        assert_eq!(require_accents("en,de"), Accents::All(true));
+        assert_eq!(require_accents("en,sv"), Accents::All(false));
+        assert_eq!(
+            require_accents("en,de,sv"),
+            Accents::Only(vec!["de".to_owned()])
+        );
     }
 
     #[test]
     fn carries_over_whether_spanish_needs_its_accents() {
-        let require_accents = |settings: &str| {
+        let accents = |settings: &str| {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("cspell.config.yaml");
             std::fs::write(
@@ -883,10 +887,8 @@ mod tests {
             assert_eq!(config.languages, ["en", "es"]);
             config.require_accents
         };
+        let require_accents = |settings: &str| accents(settings).required("es");
         assert!(!require_accents("language: en"));
-        assert!(require_accents(
-            "language: en\noverrides: [{filename: 'fr/**', language: fr}]"
-        ));
         assert!(require_accents("language: en,es"));
         assert!(require_accents("language: en\ncaseSensitive: true"));
         assert!(!require_accents(
@@ -901,22 +903,29 @@ mod tests {
         assert!(!require_accents(
             "language: en,es\nlanguageSettings: [{languageId: '*', locale: 'es,fr', caseSensitive: false}]"
         ));
+        // French named in an override needs its accents, and Spanish still does not.
+        assert_eq!(
+            accents("language: en\noverrides: [{filename: 'fr/**', language: fr}]"),
+            Accents::Only(vec!["fr".to_owned()])
+        );
     }
 
     #[test]
-    fn says_when_accents_become_required_in_more_files() {
+    fn requires_accents_only_in_the_languages_that_cspell_did() {
         let text = |language| {
             format!(
                 "files: ['**']\nlanguage: {language}\noverrides: [{{filename: 'fr/**', language: fr}}]\n"
             )
         };
         let (config, notes) = import_text(&text("en,it"));
-        assert!(config.require_accents);
-        assert_eq!(notes.len(), 2);
-        assert!(notes[1].contains("only in some files"));
-        let (config, notes) = import_text(&text("en"));
-        assert!(config.require_accents);
-        assert_eq!(notes, ["run `tilde install` to download French"]);
+        assert_eq!(config.require_accents, Accents::Only(vec!["fr".to_owned()]));
+        assert_eq!(notes, ["run `tilde install` to download Italian, French"]);
+        let written = toml::to_string(&config).unwrap();
+        assert!(written.contains("require-accents = [\"fr\"]"));
+        let (config, _) = import_text(&text("en"));
+        assert_eq!(config.require_accents, Accents::default());
+        let (config, _) = import_text("files: ['**']\nlanguage: en,it\n");
+        assert_eq!(config.require_accents, Accents::All(false));
     }
 
     #[test]

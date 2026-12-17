@@ -130,7 +130,8 @@ fn selection(command: &[String], configuration: &Path) -> Command {
         .iter()
         .all(|word| RUNNERS.contains(&word.as_str()) || word.contains('='))
     {
-        return Command::Unrelated;
+        // Like `env cspell`, which may still check files.
+        return Command::Unreadable;
     }
     let mut words = command[start + 1..].iter().peekable();
     words.next_if(|word| *word == "lint");
@@ -292,7 +293,11 @@ mod tests {
         let read_beside = |script: &str| {
             read_scripts(&serde_json::json!({ "all": script, "spell": "cspell '**/*.md'" }))
         };
-        for script in ["cspell $FILES", "tsc && cspell '**' --file-list files.txt"] {
+        for script in [
+            "cspell $FILES",
+            "tsc && cspell '**' --file-list files.txt",
+            "env cspell '**/*.ts'",
+        ] {
             assert_eq!(
                 read_beside(script),
                 Scripts::Unreadable(vec!["all".to_owned()]),
