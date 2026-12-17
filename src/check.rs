@@ -256,19 +256,13 @@ fn is_known(word: &str, scope: &Scope<'_>, extra: &WordSet) -> bool {
 
 /// Whether an accepted word with digits or punctuation covers this word where it stands.
 fn matches_token(text: &str, word: &Word<'_>, scope: &Scope<'_>, extra: &WordSet) -> bool {
-    let mut tokens = scope
-        .words
-        .iter()
-        .copied()
-        .chain(std::iter::once(extra))
-        .flat_map(WordSet::tokens)
-        .peekable();
-    if tokens.peek().is_none() {
+    let sets = || scope.words.iter().copied().chain(std::iter::once(extra));
+    if !sets().any(WordSet::has_tokens) {
         return false;
     }
     let token = dictionary::normalize(token_around(text, word));
     let lower = dictionary::normalize(word.text);
-    tokens.any(|entry| entry.contains(&lower) && token.contains(entry.as_str()))
+    sets().any(|set| set.token_holds(&token, &lower))
 }
 
 /// The unbroken run of letters, digits, and joining punctuation around a word.
@@ -519,6 +513,18 @@ mod tests {
             unknown("tilde: disable\nqwxzy\ntilde: enable\nzzqx"),
             ["zzqx"]
         );
+    }
+
+    #[test]
+    fn a_directive_on_a_long_generated_line_still_accepts_whole_tokens() {
+        // Data files keep whole documents on one line, so a directive can bring in thousands of
+        // entries with punctuation. Each still accepts the words of a token it appears in.
+        let mut text = "{\"a\": \"cspell:words zz2qxtool".to_owned();
+        for index in 0..5000 {
+            text.push_str(&format!(" x{index}.qwxzy"));
+        }
+        text.push_str("\"}\nzz2qxtool recieve\n");
+        assert_eq!(unknown(&text), ["recieve"]);
     }
 
     #[test]

@@ -775,6 +775,7 @@ dependencies = [
 name = "tilde-cli"
 version = "1.0.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "clap",
  "flate2",
