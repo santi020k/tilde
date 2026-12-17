@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.0
+
+### Major Changes
+
+- tilde 1.0. Within a major version, `tilde.toml`, `tilde:` and `cspell:` comments, commands, exit
+  codes, and the JSON report keep working as they do now, and a project that passes keeps passing.
+  [Stability](https://github.com/santi020k/tilde#stability) lists what may still change.
+
+### Minor Changes
+
+- Run tilde in GitHub Actions with `uses: santi020k/tilde@v1`, or a version like `@v1.0.0`. It
+  installs tilde and the languages that `tilde.toml` names, keeps them in the Actions cache, and
+  annotates the lines with words to fix. With pre-commit, the `tilde` hook builds tilde and
+  `tilde-system` runs the one installed.
+- Check Go, C and C++, C#, F#, PHP, Ruby, SQL, Lua, Dart, PowerShell, LaTeX, Terraform, Haskell,
+  Scala, Elixir, R, Julia, Zig, and Makefiles with their own dictionaries, built in. A file gets them
+  by its extension, in any case, or by its name, like `Makefile`, `Gemfile`, or `go.mod`. Svelte
+  words apply with the rest of `web`, and Python files also know the words of data science.
+- Check Russian, Ukrainian, Bulgarian, Macedonian, Serbian in Cyrillic, and Greek, and English as
+  written in Australia and Canada, French in its 1990 spelling, Lithuanian, and Norwegian Nynorsk.
+  Words in Cyrillic or Greek are checked only in files whose languages are written in that script,
+  and skipped everywhere else, as before.
+- `tilde import` turns cspell dictionaries like `golang`, `typescript`, and `csharp` into the built-in
+  ones that have their words, and leaves out those that tilde uses in every file.
+- Know more words of tools and files, like `vite`, `venv`, `pyproject`, `gpgsign`, `Podfile`, and
+  `tfvars`, and more names from Rust's standard library in Rust files.
+
+### Patch Changes
+
+- A dictionary of the project's own may take the name of a built-in one, like `sql` or `php`, as in
+  cspell. A project that named one that way, or imported one from cspell, keeps working now that tilde
+  has built-in dictionaries by those names.
+- `tilde import` keeps accents optional in a language that every file uses when an override also
+  names it, as cspell does outside that override, and notes the override where cspell needed them.
+
 ## 0.6.0
 
 ### Minor Changes
