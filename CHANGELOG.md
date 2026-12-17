@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0
+
+- Check 19 more languages: Croatian, Czech, Danish, Dutch, Esperanto, Finnish, Galician, German
+  (Germany and Austria), Indonesian, Latvian, Norwegian Bokmål, Polish, Romanian, Serbian (Latin),
+  Slovak, Slovenian, Swedish, and Turkish. `tilde languages` lists them.
+- Accept compound words, like `Spracheinstellungen`, in the languages that mark the parts they join.
+- Accept Turkish capitals, like `IŞIK` for `ışık`.
+- `require-accents = false` covers the letters of every language, like `č` and `ł`, not only the
+  accents of Western Europe.
+- Find a language by its locale or its cspell name, like `de_DE`, `pl-PL`, or `no` for Norwegian
+  Bokmål. `tilde import` sets these languages up, and keeps the accent policy of the cspell
+  packages for German, Danish, Dutch, Norwegian, and Slovenian.
+- Suggest words with the letters of every language.
+- Installing a language takes far less memory, about 110 MB for Italian instead of 2.7 GB, and keeps
+  one file for each language. Run `tilde install` again after updating, because tilde 0.4.0 does not
+  read the languages that 0.3.0 installed.
+
 ## 0.3.0
 
 - Check Catalan, French, Italian, Portuguese, and Spanish. `tilde add es` installs a language and adds

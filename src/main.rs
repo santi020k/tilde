@@ -157,7 +157,7 @@ fn execute(command: Command) -> Result<ExitCode> {
         }
         Command::Languages => {
             for (id, name) in language::BUILT_IN {
-                writeln!(output, "{id:<6} {name:<22} built in")?;
+                writeln!(output, "{id:<8} {name:<22} built in")?;
             }
             let store = Store::open()?;
             for language in language::LANGUAGES {
@@ -168,7 +168,7 @@ fn execute(command: Command) -> Result<ExitCode> {
                 };
                 writeln!(
                     output,
-                    "{:<6} {:<22} {state:<14} {}",
+                    "{:<8} {:<22} {state:<14} {}",
                     language.id, language.name, language.license
                 )?;
             }
