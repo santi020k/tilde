@@ -71,6 +71,9 @@ impl Default for Config {
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Files {
+    /// The only paths to check, in `.gitignore` syntax. Empty means every file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
     /// Paths to leave out, in `.gitignore` syntax.
     pub exclude: Vec<String>,
     /// Also check files and directories that start with a dot.
@@ -86,6 +89,9 @@ pub struct CustomDictionary {
     /// Set to false to use it only where an override names it.
     #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub enabled: bool,
+    /// Set to false to accept words written without their accents, like `codigo`.
+    #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
+    pub require_accents: bool,
 }
 
 const fn enabled() -> bool {
@@ -107,6 +113,9 @@ pub struct Override {
     pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
+    /// Regular expressions whose matches are not checked in these files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore_patterns: Vec<String>,
     /// Names of built-in or custom dictionaries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub use_dictionaries: Vec<String>,
@@ -172,6 +181,7 @@ impl WordSet {
 struct CompiledOverride {
     files: Gitignore,
     words: WordSet,
+    ignore_patterns: Vec<Regex>,
     dictionaries: Vec<usize>,
 }
 
@@ -180,8 +190,9 @@ pub struct Rules {
     pub root: PathBuf,
     pub hidden: bool,
     pub min_word_length: usize,
-    pub ignore_patterns: Vec<Regex>,
+    ignore_patterns: Vec<Regex>,
     words: WordSet,
+    include: Option<Gitignore>,
     exclude: Gitignore,
     dictionaries: Vec<Dictionary>,
     always: Vec<usize>,
@@ -193,6 +204,7 @@ pub struct Rules {
 pub struct Scope<'a> {
     pub dictionaries: Vec<&'a Dictionary>,
     pub words: Vec<&'a WordSet>,
+    pub ignore_patterns: Vec<&'a Regex>,
 }
 
 impl Rules {
@@ -214,7 +226,7 @@ impl Rules {
             }
         }
         for custom in &config.dictionaries {
-            let dictionary = Dictionary::load(&root.join(&custom.path))
+            let dictionary = Dictionary::load(&root.join(&custom.path), custom.require_accents)
                 .with_context(|| format!("dictionary `{}`", custom.name))?;
             if by_name
                 .insert(custom.name.clone(), dictionaries.len())
@@ -249,10 +261,14 @@ impl Rules {
                 Ok(CompiledOverride {
                     files: patterns(&root, entry.files.iter().map(String::as_str))?,
                     words: WordSet::new(&entry.words),
+                    ignore_patterns: regexes(&entry.ignore_patterns)?,
                     dictionaries: resolve(&entry.use_dictionaries)?,
                 })
             })
             .collect::<Result<_>>()?;
+        let include = (!config.files.include.is_empty())
+            .then(|| patterns(&root, config.files.include.iter().map(String::as_str)))
+            .transpose()?;
         let exclude = patterns(
             &root,
             DEFAULT_EXCLUDES
@@ -260,19 +276,14 @@ impl Rules {
                 .copied()
                 .chain(config.files.exclude.iter().map(String::as_str)),
         )?;
-        let ignore_patterns = config
-            .ignore_patterns
-            .iter()
-            .map(|pattern| {
-                Regex::new(pattern).with_context(|| format!("invalid ignore pattern `{pattern}`"))
-            })
-            .collect::<Result<_>>()?;
+        let ignore_patterns = regexes(&config.ignore_patterns)?;
 
         Ok(Self {
             hidden: config.files.hidden,
             min_word_length: config.min_word_length,
             ignore_patterns,
             words: WordSet::new(&config.words),
+            include,
             exclude,
             dictionaries,
             always,
@@ -299,11 +310,19 @@ impl Rules {
                 .exclude
                 .matched_path_or_any_parents(relative, is_directory)
                 .is_ignore()
+            // A directory that does not match may still hold files that do.
+            || (!is_directory
+                && self.include.as_ref().is_some_and(|include| {
+                    !include
+                        .matched_path_or_any_parents(relative, false)
+                        .is_ignore()
+                }))
     }
 
     pub fn scope(&self, relative: &Path) -> Scope<'_> {
         let mut indexes = self.always.clone();
         let mut words = vec![&self.words];
+        let mut ignore_patterns: Vec<_> = self.ignore_patterns.iter().collect();
         let extension = relative
             .extension()
             .and_then(|extension| extension.to_str())
@@ -320,6 +339,7 @@ impl Rules {
                 .is_ignore()
             {
                 words.push(&entry.words);
+                ignore_patterns.extend(&entry.ignore_patterns);
                 indexes.extend(&entry.dictionaries);
             }
         }
@@ -331,8 +351,18 @@ impl Rules {
                 .map(|index| &self.dictionaries[index])
                 .collect(),
             words,
+            ignore_patterns,
         }
     }
+}
+
+fn regexes(patterns: &[String]) -> Result<Vec<Regex>> {
+    patterns
+        .iter()
+        .map(|pattern| {
+            Regex::new(pattern).with_context(|| format!("invalid ignore pattern `{pattern}`"))
+        })
+        .collect()
 }
 
 fn patterns<'a>(root: &Path, globs: impl Iterator<Item = &'a str>) -> Result<Gitignore> {

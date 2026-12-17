@@ -1,13 +1,14 @@
 ignore-patterns = ['"(?:nrtabf|abcdefg)[^"]+"']
-words = ["c2patool", "pbxproj", "quiubo", "rsplit", "santi"]
+words = ["c2patool", "pbxproj", "quiubo", "rsplit", "santi", "cadigo", "codigo", "código", "msvc", "rposition"]
 
 [files]
-exclude = ["THIRD_PARTY.md", "dictionaries/"]
+exclude = ["THIRD_PARTY.md", "dictionaries/", "site/src/demo/"]
 
 # Misspellings and word parts that the code and its tests mention on purpose.
 [[overrides]]
 files = ["src/", "tests/"]
 words = [
+  "aujourd",
   "doesn",
   "ized",
   "pageqwxzy",
@@ -19,4 +20,22 @@ words = [
   "wrods",
   "zz2qxtool",
   "zzqx",
+]
+
+# Names the website uses, and the misspellings it shows as examples.
+[[overrides]]
+files = ["site/"]
+words = [
+  "dotless",
+  "fontsource",
+  "gabarito",
+  "hyperlegible",
+  "kwargs",
+  "prefrences",
+  "recieve",
+  "recieved",
+  "reqest",
+  "shiki",
+  "wordmark",
+  "workerd",
 ]

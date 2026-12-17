@@ -6,7 +6,7 @@ version=${2:-latest}
 
 usage() {
     echo "Usage: install.sh OWNER/REPOSITORY [VERSION]" >&2
-    echo "Example: install.sh santi020k/tilde v0.1.0" >&2
+    echo "Example: install.sh santi020k/tilde v0.2.0" >&2
     exit 2
 }
 
@@ -29,6 +29,7 @@ case "$system:$machine" in
     Darwin:x86_64|Darwin:amd64) target=x86_64-apple-darwin ;;
     Linux:x86_64|Linux:amd64) target=x86_64-unknown-linux-gnu ;;
     Linux:aarch64|Linux:arm64) target=aarch64-unknown-linux-gnu ;;
+    MINGW*:x86_64|MSYS*:x86_64|CYGWIN*:x86_64) target=x86_64-pc-windows-msvc ;;
     *)
         echo "No prebuilt tilde binary is available for $system/$machine." >&2
         echo "Install with Cargo or download a release archive manually." >&2
@@ -37,6 +38,10 @@ case "$system:$machine" in
 esac
 
 asset="tilde-$target.tar.gz"
+case "$target" in
+    *-windows-*) binary=tilde.exe ;;
+    *) binary=tilde ;;
+esac
 if [ "$version" = latest ]; then
     release_path="releases/latest/download"
 else
@@ -90,17 +95,18 @@ if [ "$actual_digest" != "$expected_digest" ]; then
 fi
 echo "Verified the SHA-256 checksum of $asset."
 
-tar -xzf "$temporary_directory/$asset" -C "$temporary_directory"
-[ -f "$temporary_directory/tilde" ] || {
+# GNU tar reads `C:` in a path as a host name, so it gets the archive on stdin.
+tar -xzf - -C "$temporary_directory" < "$temporary_directory/$asset"
+[ -f "$temporary_directory/$binary" ] || {
     echo "The release archive does not contain the tilde binary." >&2
     exit 1
 }
 
 install_directory=${TILDE_INSTALL_DIR:-${HOME}/.local/bin}
 mkdir -p "$install_directory"
-install -m 0755 "$temporary_directory/tilde" "$install_directory/tilde"
+install -m 0755 "$temporary_directory/$binary" "$install_directory/$binary"
 
-echo "Installed tilde to $install_directory/tilde"
+echo "Installed tilde to $install_directory/$binary"
 case ":${PATH}:" in
     *":$install_directory:"*) ;;
     *) echo "Add $install_directory to PATH to run tilde from any directory." ;;

@@ -1,0 +1,33 @@
+{
+  "name": "tilde-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "brand": "node scripts/generate-brand.mjs",
+    "build": "astro build",
+    "check": "astro check",
+    "demo": "node scripts/generate-demo.mjs",
+    "dev": "astro dev",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-mono": "^5.2.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.2.0",
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "@santi020k/lumen-astro": "6.1.0",
+    "astro": "^7.5.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@fontsource/gabarito": "^5.3.1",
+    "opentype.js": "^2.0.2",
+    "sharp": "0.35.5",
+    "typescript": "^6.0.3",
+    "wrangler": "4.173.1"
+  },
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=22.23.4"
+  }
+}

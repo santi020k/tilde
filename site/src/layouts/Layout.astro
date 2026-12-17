@@ -1,0 +1,87 @@
+---
+import { SkipLink, ThemeToggle } from "@santi020k/lumen-astro";
+import UIPrimitives from "@santi020k/lumen-astro/runtime";
+import Wordmark from "../components/Wordmark.astro";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const image = new URL("/og.png", Astro.site);
+const repository = "https://github.com/santi020k/tilde";
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={canonical} />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="theme-color" content="#ffb3cf" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="tilde" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonical} />
+		<meta property="og:image" content={image} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="tilde: a spell checker that reads code" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<script is:inline>
+			(() => {
+				let theme = null;
+				try { theme = localStorage.getItem('tilde-theme'); } catch { /* Storage may be unavailable. */ }
+				document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
+					? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+			})();
+		</script>
+	</head>
+	<body>
+		<UIPrimitives />
+		<SkipLink href="#main">Skip to content</SkipLink>
+		<div class="field">
+			<header class="page site-header">
+				<a class="home-link" href="/" aria-label="tilde home"><Wordmark width={112} /></a>
+				<nav aria-label="Main">
+					<a href="/docs/" aria-current={Astro.url.pathname.startsWith('/docs') ? 'page' : undefined}>Docs</a>
+					<a href={repository}>GitHub</a>
+				</nav>
+				<ThemeToggle class="theme" storageKey="tilde-theme" aria-label="Toggle color theme" />
+			</header>
+			<slot name="field" />
+		</div>
+		<main id="main" tabindex="-1"><slot /></main>
+		<footer class="site-footer">
+			<div class="page footer-row">
+				<p class="entry"><dfn>tilde</dfn> <span class="part">noun</span> The sign <b>~</b>. In a dictionary, it stands for the word being defined. Under a word, a row of them means: look again.</p>
+				<p class="colophon">MIT license. Made by <a href="https://santi020k.com">santi020k</a>, built with <a href="https://lumen.santi020k.com">Lumen</a>.</p>
+			</div>
+		</footer>
+	</body>
+</html>
+
+<style>
+	.site-header { display: flex; align-items: center; gap: clamp(.75rem, 3vw, 1.75rem); padding-block: 1.25rem; }
+	.home-link { display: flex; margin-right: auto; }
+	nav { display: flex; gap: clamp(.25rem, 2vw, 1rem); }
+	nav a { padding: .6rem .4rem; font-weight: 600; text-decoration: none; }
+	nav a:hover, nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+	.site-header :global(.theme) { color: inherit; background: transparent; border-color: transparent; box-shadow: none; }
+	.site-header :global(.theme:hover) { background: hsl(var(--on-field) / .1); }
+	main:focus { outline: none; }
+	.site-footer { border-top: 1px solid hsl(var(--line)); padding-block: 2.5rem 3rem; }
+	.footer-row { display: flex; flex-wrap: wrap; gap: 1.5rem 4rem; justify-content: space-between; align-items: end; color: hsl(var(--ink-soft)); }
+	.entry { max-width: 32rem; }
+	.entry dfn { font-style: normal; font-weight: 750; color: hsl(var(--ink)); }
+	.entry .part { font-style: italic; }
+	.colophon { font-size: .9375rem; }
+</style>

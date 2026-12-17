@@ -1,0 +1,12 @@
+---
+import { colors, drawWordmark, wordmark } from "../../scripts/brand.mjs";
+
+interface Props {
+  width: number;
+}
+
+const { width } = Astro.props;
+const shapes = drawWordmark({ ink: "currentColor", accent: colors.red });
+---
+
+<svg width={width} height={Math.round((width * wordmark.height) / wordmark.width)} viewBox={`0 0 ${wordmark.width} ${wordmark.height}`} aria-hidden="true" set:html={shapes} />

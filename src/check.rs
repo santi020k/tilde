@@ -63,7 +63,7 @@ pub fn check(text: &str, rules: &Rules, scope: &Scope<'_>) -> Vec<Finding> {
     // Most files are clean, so the patterns run only when a word needs an excuse.
     let mut ignored = directives.ignored;
     ignored.extend(MACHINE_TEXT.find_iter(text).map(|found| found.range()));
-    for pattern in &rules.ignore_patterns {
+    for pattern in &scope.ignore_patterns {
         ignored.extend(pattern.find_iter(text).map(|found| found.range()));
     }
     let ignored = merge(ignored);
@@ -432,6 +432,7 @@ mod tests {
             overrides: vec![Override {
                 files: vec!["docs/**".to_owned()],
                 words: vec!["qwxzy".to_owned()],
+                ignore_patterns: Vec::new(),
                 use_dictionaries: Vec::new(),
             }],
             ..Config::default()

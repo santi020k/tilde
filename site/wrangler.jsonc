@@ -1,0 +1,10 @@
+{
+  "name": "tilde-site",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "tilde.santi020k.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}
