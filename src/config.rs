@@ -2,8 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
+use aho_corasick::AhoCorasick;
 use anyhow::{Context, Result, bail};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use regex::Regex;
@@ -295,6 +296,9 @@ pub fn add_words(text: &str, words: &[String]) -> Result<(String, Vec<String>)> 
 pub struct WordSet {
     words: HashSet<String>,
     tokens: Vec<String>,
+    /// Finds every entry of `tokens` in a token at once. A `tilde:words` comment on a long
+    /// generated line can bring in thousands of entries, too many to try one by one for each word.
+    finder: OnceLock<Option<AhoCorasick>>,
     /// Whether `código` also accepts `codigo`, as cspell does unless it is case sensitive.
     without_accents: bool,
 }
@@ -334,6 +338,7 @@ impl WordSet {
             self.words.insert(entry);
         } else {
             self.tokens.push(entry);
+            self.finder = OnceLock::new();
         }
     }
 
@@ -341,8 +346,27 @@ impl WordSet {
         self.words.contains(lower)
     }
 
-    pub fn tokens(&self) -> &[String] {
-        &self.tokens
+    pub fn has_tokens(&self) -> bool {
+        !self.tokens.is_empty()
+    }
+
+    /// Whether an entry with digits or punctuation that holds `lower` appears in `token`.
+    pub fn token_holds(&self, token: &str, lower: &str) -> bool {
+        if self.tokens.is_empty() {
+            return false;
+        }
+        let finder = self
+            .finder
+            .get_or_init(|| AhoCorasick::new(&self.tokens).ok());
+        match finder {
+            Some(finder) => finder
+                .find_overlapping_iter(token)
+                .any(|found| self.tokens[found.pattern().as_usize()].contains(lower)),
+            None => self
+                .tokens
+                .iter()
+                .any(|entry| entry.contains(lower) && token.contains(entry.as_str())),
+        }
     }
 }
 
@@ -706,6 +730,21 @@ mod tests {
         let config: Config = toml::from_str(&text).unwrap();
         assert_eq!(config.words, ["alpha", "beta", "gamma"]);
         assert!(add_words("words = 3\n", &words(&["a"])).is_err());
+    }
+
+    #[test]
+    fn entries_with_punctuation_match_inside_a_token() {
+        let mut set = WordSet::new(["zz2qxtool", "a.b-qwxzy"], true);
+        assert!(set.has_tokens());
+        assert!(set.token_holds("run-zz2qxtool-now", "qxtool"));
+        assert!(set.token_holds("x.a.b-qwxzy", "qwxzy"));
+        // The entry must be in the token, and hold the word.
+        assert!(!set.token_holds("qxtool", "qxtool"));
+        assert!(!set.token_holds("zz2qxtool", "zzqx"));
+        // An entry added after a lookup is found too.
+        set.insert("pre.zzqx");
+        assert!(set.token_holds("pre.zzqx", "zzqx"));
+        assert!(!WordSet::new(["qwxzy"], true).has_tokens());
     }
 
     #[test]
