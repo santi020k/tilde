@@ -1,0 +1,152 @@
+---
+import { CopyButton } from "@santi020k/lumen-astro";
+import Demo from "../components/Demo.astro";
+import Layout from "../layouts/Layout.astro";
+
+const install = "curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.0/install.sh | sh -s -- santi020k/tilde v0.2.0";
+
+// Median wall time over the same 129 files. See the note under the chart.
+const seconds = { tilde: 0.05, cspell: 1.85 };
+const waves = (value: number) => Math.round(value / seconds.tilde);
+
+const dictionaries = [
+  ["web, npm", "JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte"],
+  ["web", "CSS, SCSS, Less, XML"],
+  ["rust", "Rust, TOML"],
+  ["swift", "Swift, Objective-C"],
+  ["kotlin", "Kotlin, Java, Gradle"],
+  ["python", "Python"],
+  ["shell", "sh, Bash, Zsh, fish"],
+];
+
+const workflow = `- run: tilde check --format github`;
+const quality = `tasks:
+  spelling:
+    name: Tilde
+    command: tilde
+    args: [check, --format, github]
+    parser: github-annotations
+    required: true
+    inputs: ["."]`;
+---
+
+<Layout title="tilde: a spell checker that reads code" description="tilde finds misspelled words in source code and documentation. It is one fast binary with its dictionaries built in, for your terminal and CI.">
+	<div slot="field" class="page hero">
+		<h1>A spell checker that reads code.</h1>
+		<div class="intro">
+			<p>tilde finds misspelled words in your source files and docs, even inside names. It is one binary with its dictionaries built in, for your terminal and CI.</p>
+			<div class="install">
+				<pre tabindex="0" role="region" aria-label="Install command"><code>{install}</code></pre>
+				<CopyButton class="copy" value={install} size="sm" label="Copy install command" copiedLabel="Install command copied">Copy<Fragment slot="copied">Copied</Fragment></CopyButton>
+			</div>
+			<p class="note">For macOS and Linux. <a href="/docs/#install">Other ways to install</a></p>
+		</div>
+	</div>
+
+	<div class="demo-band">
+		<div class="page">
+			<Demo />
+			<p class="demo-note">This is tilde’s real report for this file. Pick a suggestion to see the word fixed. tilde itself only reports, and never edits your files.</p>
+		</div>
+	</div>
+
+	<section class="page split" aria-labelledby="names">
+		<div>
+			<h2 id="names">It splits names into words</h2>
+			<p>Typos hide in identifiers. tilde separates camel case and acronyms, then points at the part that is wrong.</p>
+		</div>
+		<ul class="names">
+			<li><code>getUser<span class="unknown">Prefrences</span></code><span class="fix">Preferences</span></li>
+			<li><code>HTTP<span class="unknown">Reqest</span>Error</code><span class="fix">Request</span></li>
+			<li><code>parseHTMLNode</code><span class="fine">three known words</span></li>
+		</ul>
+	</section>
+
+	<section class="page speed" aria-labelledby="speed">
+		<h2 id="speed">Each tilde is 0.05 seconds</h2>
+		<dl>
+			<dt>tilde</dt>
+			<dd><span class="waves" style={`--count:${waves(seconds.tilde)}`}></span><span>{seconds.tilde} s</span></dd>
+			<dt>cspell</dt>
+			<dd><span class="waves" style={`--count:${waves(seconds.cspell)}`}></span><span>{seconds.cspell} s</span></dd>
+		</dl>
+		<p class="method">Median wall time to check 129 files (about 45,000 lines) from the <a href="https://github.com/santi020k/quality">quality</a> repository with default settings on an Apple M5 Pro. tilde 0.1.0 and cspell 10.7.0, without a cache. The two use different word lists, so their findings differ.</p>
+	</section>
+
+	<section class="page split" aria-labelledby="dictionaries">
+		<div>
+			<h2 id="dictionaries">It knows which language it is reading</h2>
+			<p>English and common software terms always apply. The file extension adds the rest, so <code>kwargs</code> is fine in Python. You can add your own words, word lists, and cspell dictionaries.</p>
+			<p><a href="/docs/#configuration">Configure tilde</a></p>
+		</div>
+		<table>
+			<thead><tr><th scope="col">Dictionary</th><th scope="col">Files</th></tr></thead>
+			<tbody>{dictionaries.map(([name, files]) => <tr><td><code>{name}</code></td><td>{files}</td></tr>)}</tbody>
+		</table>
+	</section>
+
+	<section class="page split" aria-labelledby="ci">
+		<div>
+			<h2 id="ci">Put it in CI</h2>
+			<p><code>tilde check</code> exits with 1 when it finds an unknown word. With <code>--format github</code>, each one becomes an annotation on the pull request.</p>
+			<p>tilde is made to run inside <a href="https://quality.santi020k.com">quality</a>, next to your linters and type checks.</p>
+		</div>
+		<div class="examples">
+			<figure><figcaption>GitHub Actions, once tilde is installed</figcaption><pre class="code" tabindex="0"><code>{workflow}</code></pre></figure>
+			<figure><figcaption>quality.yml</figcaption><pre class="code" tabindex="0"><code>{quality}</code></pre></figure>
+		</div>
+	</section>
+
+	<section class="page split last" aria-labelledby="cspell">
+		<div>
+			<h2 id="cspell">Moving from cspell</h2>
+			<p>One command turns your cspell configuration into <code>tilde.toml</code> and lists what did not carry over. Comments such as <code>cspell:ignore</code> keep working.</p>
+			<p><a href="/docs/#moving-from-cspell">Read the migration notes</a></p>
+		</div>
+		<pre class="code" tabindex="0"><code>tilde import cspell.config.yaml</code></pre>
+	</section>
+</Layout>
+
+<style>
+	.hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 6vw, 5rem); align-items: end; padding-block: clamp(2.5rem, 6vw, 5rem) clamp(9rem, 14vw, 12rem); }
+	h1 { font-size: clamp(3.1rem, 8vw, 6.25rem); font-weight: 900; line-height: .92; letter-spacing: -.02em; }
+	.intro { display: grid; gap: 1.25rem; font-size: 1.1875rem; line-height: 1.5; min-width: 0; }
+	.install { display: flex; align-items: center; gap: .5rem; min-width: 0; padding: .4rem .4rem .4rem 1rem; border-radius: .5rem; background: hsl(var(--on-field)); color: #fff; }
+	.install pre { flex: 1; min-width: 0; margin: 0; padding-block: .5rem; overflow-x: auto; font-size: .9375rem; scrollbar-width: none; }
+	.install :global(.copy) { flex: none; border-color: transparent; background: hsl(var(--field)); color: hsl(var(--on-field)); }
+	.note { font-size: 1rem; }
+	.demo-band { margin-top: calc(clamp(6.5rem, 10vw, 9rem) * -1); }
+	.demo-note { margin-top: 1rem; max-width: 65ch; font-size: .9375rem; color: hsl(var(--ink-muted)); }
+	section { padding-top: clamp(4.5rem, 9vw, 7.5rem); }
+	.last { padding-bottom: clamp(4.5rem, 9vw, 7.5rem); }
+	.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 2rem clamp(2rem, 6vw, 5rem); align-items: start; }
+	.split p { max-width: 52ch; margin-top: 1rem; color: hsl(var(--ink-soft)); }
+	.split p code { font-size: .94em; color: hsl(var(--ink)); }
+	.names { display: grid; gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
+	.names li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.5rem; }
+	.names code { font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 600; }
+	.fix { color: hsl(var(--suggest)); font: 600 1.0625rem var(--ui-font-mono); }
+	.fine { color: hsl(var(--ink-muted)); }
+	dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.25rem 1.5rem; margin: 2rem 0 1.5rem; font-size: 1.1875rem; font-weight: 600; }
+	dd { display: flex; align-items: center; gap: .75rem; margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	/* 37 tildes and the label share the row, so one tilde is the same length in both. */
+	.waves { --one: calc((min(100vw - var(--gutter) * 2, var(--page)) - 10rem) / 37); flex: none; width: calc(var(--one) * var(--count)); height: clamp(.6rem, 2vw, 1rem); background: hsl(var(--mark)); -webkit-mask: var(--wave) 0 50% / var(--one) 100% repeat-x; mask: var(--wave) 0 50% / var(--one) 100% repeat-x; }
+	.method { max-width: 68ch; font-size: .9375rem; color: hsl(var(--ink-muted)); }
+	table { width: 100%; border-collapse: collapse; font-size: 1rem; }
+	th, td { padding: .65rem 1rem .65rem 0; border-bottom: 1px solid hsl(var(--line)); text-align: left; vertical-align: baseline; }
+	th { font-size: .9375rem; font-weight: 600; color: hsl(var(--ink-muted)); }
+	td:first-child { white-space: nowrap; }
+	.examples { display: grid; gap: 1.5rem; min-width: 0; }
+	figure { margin: 0; min-width: 0; }
+	figcaption { margin-bottom: .5rem; font-size: .9375rem; color: hsl(var(--ink-muted)); }
+	@media (max-width: 56rem) {
+		.hero, .split { grid-template-columns: minmax(0, 1fr); }
+		.hero { padding-bottom: 8rem; }
+		.demo-band { margin-top: -6rem; }
+	}
+	@media (max-width: 40rem) {
+		dl { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+		dd { flex-wrap: wrap; gap: .25rem .75rem; margin-bottom: 1rem; }
+		.waves { --one: calc((100vw - var(--gutter) * 2) / 37); }
+	}
+</style>

@@ -1,0 +1,114 @@
+---
+import source from "../demo/cache.rs?raw";
+import findings from "../demo/findings.json";
+
+// Cuts each line around the words that tilde reported, using its own line and column numbers.
+const lines = source.trimEnd().split("\n").map((text, index) => {
+  const parts: { text: string; finding?: number }[] = [];
+  let position = 0;
+  findings.forEach((finding, id) => {
+    if (finding.line !== index + 1) return;
+    const start = finding.column - 1;
+    parts.push({ text: text.slice(position, start) }, { text: finding.word, finding: id });
+    position = start + finding.word.length;
+  });
+  parts.push({ text: text.slice(position) });
+  return { parts, comment: text.trimStart().startsWith("//") };
+});
+const summary = (count: number) => `${count} unknown ${count === 1 ? "word" : "words"}`;
+---
+
+<tilde-demo>
+	<div class="file">
+		<p class="label">src/cache.rs</p>
+		<pre tabindex="0" role="region" aria-label="Sample Rust file"><code>{lines.map(({ parts, comment }) => <span class:list={["line", { comment }]}>{parts.map((part) => part.finding === undefined ? part.text : <span class="unknown" data-word={part.finding}>{part.text}</span>)}{"\n"}</span>)}</code></pre>
+	</div>
+	<div class="report">
+		<p class="label"><span aria-hidden="true">$ </span>tilde check</p>
+		<ol>
+			{findings.map((finding, id) => (
+				<li data-finding={id}>
+					<span class="place">{finding.line}:{finding.column}</span>
+					<span class="word">{finding.word}</span>
+					<span class="suggestions">{finding.suggestions.map((suggestion) => <button type="button" data-fix={id} aria-label={`Replace ${finding.word} on line ${finding.line} with ${suggestion}`}>{suggestion}</button>)}</span>
+				</li>
+			))}
+		</ol>
+		<div class="result">
+			<p role="status"><span data-count>{summary(findings.length)}</span>, exit code <b data-exit>1</b></p>
+			<button type="button" data-reset hidden>Start over</button>
+		</div>
+	</div>
+</tilde-demo>
+
+<script>
+	class Demo extends HTMLElement {
+		connectedCallback() {
+			const words = [...this.querySelectorAll<HTMLElement>("[data-word]")];
+			const originals = words.map((word) => word.textContent ?? "");
+			const reset = this.querySelector<HTMLButtonElement>("[data-reset]");
+			const count = this.querySelector("[data-count]");
+			const exit = this.querySelector("[data-exit]");
+			const buttons = [...this.querySelectorAll<HTMLButtonElement>("[data-fix]")];
+
+			const update = () => {
+				const left = words.filter((word) => word.classList.contains("unknown")).length;
+				if (count) count.textContent = `${left} unknown ${left === 1 ? "word" : "words"}`;
+				if (exit) exit.textContent = left === 0 ? "0" : "1";
+				if (reset) reset.hidden = left === words.length;
+			};
+
+			this.addEventListener("click", (event) => {
+				const button = event.target instanceof Element ? event.target.closest("button") : null;
+				if (!button) return;
+				if (button === reset) {
+					words.forEach((word, index) => {
+						word.textContent = originals[index] ?? "";
+						word.className = "unknown";
+					});
+					for (const other of buttons) other.removeAttribute("aria-pressed");
+					buttons[0]?.focus();
+				} else {
+					const word = words[Number(button.dataset.fix)];
+					if (!word) return;
+					word.textContent = button.textContent;
+					word.className = "fixed";
+					for (const other of buttons) {
+						if (other.dataset.fix === button.dataset.fix) other.setAttribute("aria-pressed", String(other === button));
+					}
+				}
+				update();
+			});
+		}
+	}
+	customElements.define("tilde-demo", Demo);
+</script>
+
+<style>
+	tilde-demo { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); overflow: hidden; border: 1px solid hsl(var(--line)); border-radius: .75rem; background: hsl(var(--surface)); color: hsl(var(--ink)); }
+	.file, .report { min-width: 0; padding: 1.25rem clamp(1rem, 2.5vw, 1.75rem) 1.5rem; }
+	.report { display: flex; flex-direction: column; border-left: 1px solid hsl(var(--line)); background: hsl(var(--surface-muted)); }
+	.label { margin-bottom: 1rem; font: 600 .875rem/1.5 var(--ui-font-mono); color: hsl(var(--ink-muted)); }
+	pre { margin: 0; overflow-x: auto; font-size: .9375rem; line-height: 2; }
+	.comment { color: hsl(var(--ink-muted)); }
+	.comment :global(.unknown) { color: hsl(var(--ink)); }
+	.file :global(.fixed) { border-radius: .2rem; background: hsl(var(--suggest-soft)); color: hsl(var(--suggest)); }
+	ol { margin: 0; padding: 0; list-style: none; }
+	li { display: grid; grid-template-columns: 3.25rem minmax(5.5rem, auto) 1fr; gap: .25rem .75rem; align-items: baseline; padding-block: .4rem; font: .9375rem/1.5 var(--ui-font-mono); }
+	.place { color: hsl(var(--ink-muted)); font-variant-numeric: tabular-nums; }
+	.word { color: hsl(var(--mark)); }
+	.suggestions { display: flex; flex-wrap: wrap; gap: .375rem; }
+	button { min-height: 1.75rem; padding: .1rem .55rem; border: 1px solid hsl(var(--suggest) / .45); border-radius: .35rem; background: hsl(var(--surface)); color: hsl(var(--suggest)); font: inherit; cursor: pointer; }
+	button:hover { border-color: hsl(var(--suggest)); background: hsl(var(--suggest-soft)); }
+	button[aria-pressed="true"] { border-color: hsl(var(--suggest)); background: hsl(var(--suggest)); color: hsl(var(--surface)); }
+	.result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.75rem; margin-top: auto; padding-top: 1rem; font: .9375rem/1.5 var(--ui-font-mono); }
+	@media (max-width: 56rem) {
+		tilde-demo { grid-template-columns: minmax(0, 1fr); }
+		.report { border: 0; border-top: 1px solid hsl(var(--line)); }
+	}
+	@media (max-width: 30rem) {
+		li { grid-template-columns: 3rem 1fr; }
+		.suggestions { grid-column: 2; }
+		pre { font-size: .8125rem; }
+	}
+</style>

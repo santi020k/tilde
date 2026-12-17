@@ -1,0 +1,15 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="Page not found: tilde" description="This page does not exist.">
+	<div slot="field" class="page missing">
+		<h1>Unknown page</h1>
+		<p>There is nothing at this address. Did you mean the <a href="/">home page</a> or the <a href="/docs/">documentation</a>?</p>
+	</div>
+</Layout>
+
+<style>
+	.missing { padding-block: clamp(3rem, 9vw, 7rem); font-size: 1.1875rem; }
+	h1 { margin-bottom: 1rem; font-size: clamp(2.9rem, 7.4vw, 5.6rem); font-weight: 900; letter-spacing: -.02em; }
+</style>
