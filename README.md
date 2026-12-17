@@ -1,4 +1,9 @@
-# tilde
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg">
+    <img src="docs/assets/readme/hero-light.svg" alt="tilde: a spell checker that reads code" width="1200">
+  </picture>
+</h1>
 
 A fast spell checker for source code and documentation, made to run inside
 [quality](https://quality.santi020k.com). It is an early release, so its configuration and
@@ -6,17 +11,18 @@ output may still change.
 
 ## Install
 
-The installer downloads a binary for macOS or Linux, checks its SHA-256 checksum, and puts it
-in `~/.local/bin`. Set `TILDE_INSTALL_DIR` to use another directory.
+The installer downloads a binary for macOS, Linux, or Windows, checks its SHA-256 checksum, and
+puts it in `~/.local/bin`. On Windows, run it in Git Bash. Set `TILDE_INSTALL_DIR` to use another
+directory.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.1.0/install.sh | sh -s -- santi020k/tilde v0.1.0
+curl -fsSL https://raw.githubusercontent.com/santi020k/tilde/v0.2.0/install.sh | sh -s -- santi020k/tilde v0.2.0
 ```
 
 With Rust 1.85 or later:
 
 ```sh
-cargo install --git https://github.com/santi020k/tilde --tag v0.1.0 --locked
+cargo install --git https://github.com/santi020k/tilde --tag v0.2.0 --locked
 ```
 
 ## Use
@@ -43,6 +49,7 @@ ignore-patterns = ['build-\w+']
 words = ["frontmatter", "c2patool"]  # in any case
 
 [files]
+include = ["*.md", "/src/"]          # default: every file
 exclude = ["packages/*/generated/"]
 hidden = false                       # also check dotfiles
 
@@ -53,11 +60,29 @@ path = "node_modules/@cspell/dict-es-es/Spanish.trie.gz"
 [[overrides]]
 files = ["docs/es/"]
 words = ["quiubo"]
+ignore-patterns = ['slug: \S+']      # also use-dictionaries
 ```
 
 Built-in dictionaries: `en`, `en-gb`, `software`, `web`, `npm`, `rust`, `swift`, `kotlin`,
 `python`, and `shell`. `software` always applies, and the others follow the file extension.
-Spanish is not built in, because its dictionary is LGPL licensed.
+
+### Spanish
+
+To check Spanish, add the dictionary package and name it in `tilde.toml`:
+
+```sh
+npm install --save-dev @cspell/dict-es-es
+```
+
+```toml
+[[dictionaries]]
+name = "es"
+path = "node_modules/@cspell/dict-es-es/Spanish.trie.gz"
+require-accents = false              # default: true
+```
+
+With `require-accents = false`, `codigo` is accepted as well as `código`. Spanish is not
+built in, because its dictionary is LGPL licensed.
 
 In a file, `tilde: ignore <words>`, `tilde: disable-line`, `tilde: disable-next-line`,
 `tilde: disable`, and `tilde: enable` work in any comment. The same directives written with
@@ -65,11 +90,14 @@ In a file, `tilde: ignore <words>`, `tilde: disable-line`, `tilde: disable-next-
 
 ## Moving from cspell
 
-`tilde import cspell.config.yaml` writes `tilde.toml` and lists what did not carry over.
+`tilde import cspell.config.yaml` writes `tilde.toml` and lists what did not carry over. Spanish
+keeps the accent policy that cspell applied. If you pass file patterns to cspell on its command line,
+add them to `include` under `[files]`.
 
 ## Quality
 
-Add tilde as a task in `quality.yml`:
+Quality 4 detects `tilde.toml` and runs tilde on its own. In Quality 3, add it as a task in
+`quality.yml`:
 
 ```yaml
 tasks:

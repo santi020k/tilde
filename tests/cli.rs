@@ -37,6 +37,30 @@ fn json_ends_with_a_summary_that_counts_the_findings() {
 }
 
 #[test]
+fn overlapping_paths_check_a_file_once() {
+    let temp = tempfile::tempdir().unwrap();
+    write(temp.path(), "docs/a.md", "We recieve it.\n");
+    let output = tilde(
+        temp.path(),
+        &[
+            "check",
+            "--format",
+            "json",
+            ".",
+            "docs",
+            "./docs/a.md",
+            "docs/a.md",
+        ],
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2);
+    let summary: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+    assert_eq!(summary["files"], 1);
+    assert_eq!(summary["findings"], 1);
+}
+
+#[test]
 fn exclusions_apply_to_walked_and_named_files() {
     let temp = tempfile::tempdir().unwrap();
     write(temp.path(), "tilde.toml", "[files]\nexclude = [\"gen/\"]\n");
@@ -47,6 +71,55 @@ fn exclusions_apply_to_walked_and_named_files() {
     assert_eq!(tilde(temp.path(), &["check"]).status.code(), Some(0));
     let named = tilde(temp.path(), &["check", "gen/a.md", ".github/a.md"]);
     assert_eq!(named.status.code(), Some(0));
+}
+
+#[test]
+fn inclusions_apply_to_walked_and_named_files() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[files]\ninclude = [\"*.md\", \"/src/\"]\nexclude = [\"gen/\"]\n",
+    );
+    for path in [
+        "docs/a.md",
+        "src/deep/b.rs",
+        "c.rs",
+        "gen/d.md",
+        "lib/src/e.rs",
+    ] {
+        write(temp.path(), path, "recieve\n");
+    }
+    let output = tilde(temp.path(), &["check"]);
+    let text = String::from_utf8(output.stdout).unwrap().replace('\\', "/");
+    let paths: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.split(':').next())
+        .collect();
+    assert_eq!(paths, ["docs/a.md", "src/deep/b.rs"]);
+    let named = tilde(temp.path(), &["check", "c.rs", "gen/d.md", "lib"]);
+    assert_eq!(named.status.code(), Some(0));
+}
+
+#[test]
+fn an_override_ignores_patterns_only_in_its_files() {
+    let temp = tempfile::tempdir().unwrap();
+    write(
+        temp.path(),
+        "tilde.toml",
+        "[[overrides]]\nfiles = [\"a.json\"]\nignore-patterns = ['\"slug\": \"[a-z-]+\"']\n",
+    );
+    for path in ["a.json", "b.json"] {
+        write(temp.path(), path, "{\"slug\": \"recieve-it\"}\n");
+    }
+    assert_eq!(
+        tilde(temp.path(), &["check", "a.json"]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        tilde(temp.path(), &["check", "b.json"]).status.code(),
+        Some(1)
+    );
 }
 
 #[test]

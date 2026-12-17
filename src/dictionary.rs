@@ -11,7 +11,7 @@ use crate::trie::Trie;
 
 pub enum Dictionary {
     BuiltIn(fst::Set<&'static [u8]>),
-    Trie(Trie),
+    Trie { trie: Trie, require_accents: bool },
     Words(HashSet<String>),
 }
 
@@ -21,22 +21,36 @@ impl Dictionary {
         match self {
             Self::BuiltIn(set) => set.contains(lower),
             Self::Words(words) => words.contains(lower),
-            Self::Trie(trie) => {
+            Self::Trie {
+                trie,
+                require_accents,
+            } => {
                 trie.contains(lower)
                     || (word != lower && trie.contains(word))
                     || trie.contains(&capitalized(lower))
+                    // cspell files each word again after `~`, without case or accents.
+                    || (!require_accents && trie.contains(&format!("~{lower}")))
             }
         }
     }
 
-    pub fn load(path: &Path) -> Result<Self> {
+    /// Without `require_accents`, `codigo` is accepted where the dictionary has `código`.
+    pub fn load(path: &Path, require_accents: bool) -> Result<Self> {
         let text = read_text(path)?;
         if Trie::is_trie(&text) {
             let trie =
                 Trie::parse(&text).with_context(|| format!("could not read {}", path.display()))?;
-            return Ok(Self::Trie(trie));
+            return Ok(Self::Trie {
+                trie,
+                require_accents,
+            });
         }
-        Ok(Self::Words(word_list(&text).collect()))
+        let mut words: HashSet<String> = word_list(&text).collect();
+        if !require_accents {
+            let unaccented: Vec<String> = words.iter().map(|word| without_accents(word)).collect();
+            words.extend(unaccented);
+        }
+        Ok(Self::Words(words))
     }
 }
 
@@ -143,6 +157,22 @@ pub fn normalize(word: &str) -> String {
     word.replace('’', "'").to_lowercase()
 }
 
+/// Drops the accents of Western European languages from a lowercase word.
+fn without_accents(word: &str) -> String {
+    word.chars()
+        .map(|character| match character {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
 fn is_word_character(character: char) -> bool {
     character.is_alphabetic() || character == '\''
 }
@@ -161,9 +191,24 @@ fn word_list(text: &str) -> impl Iterator<Item = String> + '_ {
         .filter(|word| !word.is_empty())
 }
 
+/// The cspell package a missing dictionary belongs to, like `@cspell/dict-es-es`.
+pub fn cspell_package(path: &Path) -> Option<String> {
+    let names: Vec<_> = path
+        .components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .collect();
+    let scope = names.iter().rposition(|name| *name == "@cspell")?;
+    Some(format!("@cspell/{}", names.get(scope + 1)?))
+}
+
 fn read_text(path: &Path) -> Result<String> {
-    let bytes =
-        std::fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
+    let bytes = std::fs::read(path).with_context(|| match cspell_package(path) {
+        Some(package) if !path.exists() => format!(
+            "could not read {}; install `{package}` with your package manager",
+            path.display()
+        ),
+        _ => format!("could not read {}", path.display()),
+    })?;
     if !bytes.starts_with(&[0x1f, 0x8b]) {
         return String::from_utf8(bytes)
             .with_context(|| format!("{} is not UTF-8", path.display()));
@@ -180,4 +225,41 @@ fn capitalized(word: &str) -> String {
     characters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(characters).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(text: &str, require_accents: bool) -> Dictionary {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("words");
+        std::fs::write(&path, text).unwrap();
+        Dictionary::load(&path, require_accents).unwrap()
+    }
+
+    #[test]
+    fn accents_are_required_unless_the_dictionary_says_otherwise() {
+        for text in [
+            "código\n",
+            "TrieXv3\nbase=10\n__DATA__\ncódigo$<<<<<~codigo$",
+        ] {
+            let strict = load(text, true);
+            assert!(strict.contains("código", "código"));
+            assert!(!strict.contains("codigo", "codigo"));
+            let lenient = load(text, false);
+            assert!(lenient.contains("Codigo", "codigo"));
+            assert!(lenient.contains("código", "código"));
+            assert!(!lenient.contains("cadigo", "cadigo"));
+        }
+    }
+
+    #[test]
+    fn a_missing_cspell_dictionary_names_its_package() {
+        let path = Path::new("node_modules/@cspell/dict-es-es/Spanish.trie.gz");
+        assert_eq!(cspell_package(path).unwrap(), "@cspell/dict-es-es");
+        let error = Dictionary::load(path, true).err().unwrap();
+        assert!(format!("{error:#}").contains("install `@cspell/dict-es-es`"));
+        assert_eq!(cspell_package(Path::new("words/es.txt")), None);
+    }
 }

@@ -1,5 +1,6 @@
 //! Walks a repository and checks its files in parallel.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,6 +54,8 @@ pub fn run(rules: &Rules, directory: &Path, paths: &[PathBuf]) -> Result<Report>
 
     let checked = AtomicUsize::new(0);
     let files = Mutex::new(Vec::new());
+    // Overlapping targets reach the same file more than once.
+    let seen = Mutex::new(HashSet::new());
     let failure = Mutex::new(None);
     builder.build_parallel().run(|| {
         Box::new(|entry| {
@@ -65,6 +68,13 @@ pub fn run(rules: &Rules, directory: &Path, paths: &[PathBuf]) -> Result<Report>
                     return Ok(WalkState::Skip);
                 }
                 if !kind.is_some_and(|kind| kind.is_file()) {
+                    return Ok(WalkState::Continue);
+                }
+                if !seen
+                    .lock()
+                    .expect("no thread panicked")
+                    .insert(path.to_path_buf())
+                {
                     return Ok(WalkState::Continue);
                 }
                 let bytes = std::fs::read(path)
@@ -99,7 +109,6 @@ pub fn run(rules: &Rules, directory: &Path, paths: &[PathBuf]) -> Result<Report>
     }
     let mut files = files.into_inner().expect("no thread panicked");
     files.sort_by(|left: &FileReport, right| left.path.cmp(&right.path));
-    files.dedup_by(|left, right| left.path == right.path);
     Ok(Report {
         files,
         checked: checked.into_inner(),
