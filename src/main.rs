@@ -6,6 +6,7 @@ mod dictionary;
 mod import;
 mod output;
 mod run;
+mod script;
 mod suggest;
 mod tokenize;
 mod trie;

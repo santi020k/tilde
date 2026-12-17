@@ -125,4 +125,4 @@ tasks:
 tilde import cspell.config.yaml
 ```
 
-This writes `tilde.toml` and lists what did not carry over. Spanish keeps the accent policy that cspell applied. If you pass file patterns to cspell on its command line, add them to `include` under `[files]`. The two use different word lists, so expect a few new findings the first time you run `tilde check`.
+This writes `tilde.toml` and lists what did not carry over. Spanish keeps the accent policy that cspell applied. The files to check come from `files` in that configuration, or else from the cspell script in the `package.json` beside it. The two use different word lists, so expect a few new findings the first time you run `tilde check`.

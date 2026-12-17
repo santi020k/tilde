@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::config::{Config, CustomDictionary, Files, Override};
 use crate::dictionary;
+use crate::script::{self, Scripts};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -304,11 +305,30 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
     }
 
     let ignore_patterns = translate_patterns(source.ignore_reg_exp_list, &mut notes);
+    let mut files = Files {
+        include: globs(&source.files),
+        exclude: globs(&source.ignore_paths),
+        hidden: source.enable_glob_dot,
+    };
     if source.files.is_empty() {
-        notes.push(
-            "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
-                .to_owned(),
-        );
+        match script::read(path) {
+            Scripts::Found(name, selection) => {
+                files.include = globs(&selection.include);
+                files.exclude.extend(globs(&selection.exclude));
+                files.hidden |= selection.hidden;
+                notes.push(format!(
+                    "the files to check come from the `{name}` script in package.json"
+                ));
+            }
+            Scripts::Conflict(names) => notes.push(format!(
+                "tilde checks every file, because the scripts `{}` pass different files to cspell; set `include` under `[files]`",
+                names.join("`, `")
+            )),
+            Scripts::Missing => notes.push(
+                "tilde checks every file; if you pass file patterns to cspell on its command line, add them to `include` under `[files]`"
+                    .to_owned(),
+            ),
+        }
     }
 
     Ok((
@@ -324,11 +344,7 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
                 .into_iter()
                 .chain(source.ignore_words)
                 .collect(),
-            files: Files {
-                include: globs(&source.files),
-                exclude: globs(&source.ignore_paths),
-                hidden: source.enable_glob_dot,
-            },
+            files,
             dictionaries,
             overrides,
         },
@@ -476,6 +492,32 @@ mod tests {
             ]
         );
         assert!(notes.last().unwrap().contains("`include`"));
+    }
+
+    #[test]
+    fn takes_file_patterns_from_the_cspell_script() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cspell.json");
+        std::fs::write(
+            temp.path().join("package.json"),
+            r#"{"scripts": {"spell": "cspell --dot \"**/*.{md,mdx}\" --exclude dist"}}"#,
+        )
+        .unwrap();
+        std::fs::write(&path, r#"{"ignorePaths": ["old"]}"#).unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert_eq!(config.files.include, ["**/*.md", "**/*.mdx"]);
+        assert_eq!(config.files.exclude, ["old", "dist"]);
+        assert!(config.files.hidden);
+        assert_eq!(
+            notes,
+            ["the files to check come from the `spell` script in package.json"]
+        );
+
+        // `files` in the configuration wins.
+        std::fs::write(&path, r#"{"files": ["docs/**"]}"#).unwrap();
+        let (config, notes) = import(&path).unwrap();
+        assert_eq!(config.files.include, ["docs/**"]);
+        assert!(notes.is_empty());
     }
 
     #[test]

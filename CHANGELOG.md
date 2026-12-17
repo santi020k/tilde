@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- `tilde import` reads the files to check from the cspell script in `package.json`, with its `--dot`
+  and `--exclude` options. It says so when scripts disagree or cannot be read.
+
 ## 0.2.0
 
 - Check only some files with `include` under `[files]`.
