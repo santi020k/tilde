@@ -419,7 +419,8 @@ pub struct Rules {
     dictionaries: Vec<Dictionary>,
     always: Vec<usize>,
     languages: Languages,
-    by_name: HashMap<String, usize>,
+    /// The built-in dictionaries, which files get by their kind.
+    built_in: HashMap<&'static str, usize>,
     overrides: Vec<CompiledOverride>,
     /// The files that decide how every other file is read: the configuration and its word lists.
     pub inputs: Vec<PathBuf>,
@@ -445,20 +446,26 @@ impl Scope<'_> {
 impl Rules {
     pub fn compile(config: Config, root: PathBuf) -> Result<Self> {
         let mut dictionaries = Vec::new();
-        let mut by_name = HashMap::new();
+        let mut built_in = HashMap::new();
         for name in dictionary::BUILT_IN {
-            by_name.insert((*name).to_owned(), dictionaries.len());
+            built_in.insert(*name, dictionaries.len());
             dictionaries.push(dictionary::built_in(name)?);
         }
+        // The names that `use-dictionaries` may give. A project's own dictionary may take the name
+        // of a built-in one, as in cspell, and then that name means the project's.
+        let mut by_name: HashMap<String, usize> = built_in
+            .iter()
+            .map(|(name, index)| ((*name).to_owned(), *index))
+            .collect();
 
         let mut always: Vec<usize> = dictionary::ALWAYS
             .iter()
-            .map(|name| by_name[*name])
+            .map(|name| built_in[*name])
             .collect();
         // Kept apart from `by_name`, so that a custom dictionary may be named `es`.
         let mut by_language: HashMap<&str, usize> = language::BUILT_IN
             .iter()
-            .map(|(id, _)| (*id, by_name[*id]))
+            .map(|(id, _)| (*id, built_in[*id]))
             .collect();
         if let Accents::Only(names) = &config.require_accents {
             for name in names {
@@ -496,17 +503,16 @@ impl Rules {
         };
         let languages = resolve_languages(&config.languages)?;
         let mut inputs = Vec::new();
+        let mut custom_names = HashSet::new();
         for custom in &config.dictionaries {
             let path = root.join(&custom.path);
             let dictionary = Dictionary::load(&path, custom.require_accents)
                 .with_context(|| format!("dictionary `{}`", custom.name))?;
             inputs.push(path);
-            if by_name
-                .insert(custom.name.clone(), dictionaries.len())
-                .is_some()
-            {
+            if !custom_names.insert(custom.name.as_str()) {
                 bail!("two dictionaries are named `{}`", custom.name);
             }
+            by_name.insert(custom.name.clone(), dictionaries.len());
             if custom.enabled {
                 always.push(dictionaries.len());
             }
@@ -570,7 +576,7 @@ impl Rules {
             dictionaries,
             always,
             languages,
-            by_name,
+            built_in,
             overrides,
             inputs,
             root,
@@ -622,7 +628,7 @@ impl Rules {
         indexes.extend(
             dictionary::for_file(name)
                 .iter()
-                .map(|name| self.by_name[*name]),
+                .map(|name| self.built_in[*name]),
         );
         for entry in &self.overrides {
             if entry

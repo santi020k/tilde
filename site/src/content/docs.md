@@ -140,7 +140,7 @@ English and the words of software always apply: `en`, or the languages that `lan
 | `zig`        | Zig                                                                    |
 | `makefile`   | Makefiles                                                              |
 
-`use-dictionaries` applies any of them to every file, or in an override, to some. In `package.json`, npm hooks like `prelint` are accepted.
+`use-dictionaries` applies any of them to every file, or in an override, to some. A dictionary of the project's own may take one of their names, as in cspell: `use-dictionaries` then means the project's, and files still get the built-in one by their kind. In `package.json`, npm hooks like `prelint` are accepted.
 
 ## Languages
 
