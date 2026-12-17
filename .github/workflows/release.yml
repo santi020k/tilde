@@ -188,6 +188,13 @@ jobs:
           for directory in npm-packages/*/; do
             npm pack "$directory" --pack-destination packs
           done
+      # Runs the release's `npm publish` on each package with the npm that publishes them, without
+      # publishing, so that a pull request finds what would stop the release there.
+      - name: Check that npm would publish each package
+        run: |
+          for tarball in ./packs/*.tgz; do
+            npx --yes npm@12.1.0 publish "$tarball" --access public --dry-run
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm
@@ -275,7 +282,9 @@ jobs:
       - name: Publish the packages that npm does not have
         run: |
           version=${TAG#v}
-          main="packs/santi020k-tilde-$version.tgz"
+          # The paths start with ./, because npm reads `packs/<file>.tgz` as the GitHub repository
+          # `packs/<file>.tgz`, and refuses to fetch it.
+          main="./packs/santi020k-tilde-$version.tgz"
           test -f "$main"
           tag=()
           case "$version" in *-*) tag=(--tag next) ;; esac
@@ -291,7 +300,7 @@ jobs:
             }
           }
           # The binaries come first, so that @santi020k/tilde never names one that npm lacks.
-          for tarball in packs/*.tgz; do
+          for tarball in ./packs/*.tgz; do
             if [ "$tarball" != "$main" ]; then publish "$tarball"; fi
           done
           publish "$main"
