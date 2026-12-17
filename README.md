@@ -45,7 +45,7 @@ irm https://tilde.santi020k.com/install.ps1 | iex
 ```
 
 Both install the latest release. To install a version, pass it to the script, like
-`sh -s -- v1.0.0`, or set `$env:TILDE_VERSION = "v1.0.0"` before PowerShell runs it. Set
+`sh -s -- v1.1.0`, or set `$env:TILDE_VERSION = "v1.1.0"` before PowerShell runs it. Set
 `TILDE_INSTALL_DIR` to use another directory.
 
 With Rust 1.85 or later, install it from crates.io, where it is `tilde-cli`, because another crate
@@ -57,7 +57,7 @@ cargo install tilde-cli --locked
 
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) downloads the binary from the GitHub
 release instead of building it, with `cargo binstall tilde-cli`. Both take a version, like
-`tilde-cli@1.0.0`.
+`tilde-cli@1.1.0`.
 
 ## Use
 
@@ -267,7 +267,7 @@ finds words on:
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: santi020k/tilde@v1.0.0
+- uses: santi020k/tilde@v1.1.0
 ```
 
 | Input               | Default                 | What it does                                            |
@@ -281,7 +281,7 @@ Its output `version` is the version it installed. `santi020k/tilde@v1` follows t
 release instead of one version. Elsewhere, install tilde and run the same commands:
 
 ```sh
-curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v1.0.0
+curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v1.1.0
 tilde install    # does nothing when tilde.toml names only built-in languages
 tilde check
 ```
@@ -308,7 +308,7 @@ and `tilde-system` runs the one already installed:
 ```yaml
 repos:
   - repo: https://github.com/santi020k/tilde
-    rev: v1.0.0
+    rev: v1.1.0
     hooks:
       - id: tilde
 ```
@@ -356,7 +356,7 @@ In GitHub Actions, the tilde action with empty `args` installs tilde and its lan
 Quality runs:
 
 ```yaml
-- uses: santi020k/tilde@v1.0.0
+- uses: santi020k/tilde@v1.1.0
   with:
     args: ""
 ```
@@ -427,7 +427,7 @@ when a field changes meaning or goes away.
 `tilde install` downloads the languages that `tilde.toml` names and does nothing when there are
 none, so CI can always run it. It keeps them, and the results of `--cache`, in `TILDE_CACHE_DIR`,
 by default `~/.cache/tilde` or `%LOCALAPPDATA%\tilde` on Windows, which CI can cache between runs.
-`tilde --version` prints the version, like `tilde 1.0.0`.
+`tilde --version` prints the version, like `tilde 1.1.0`.
 
 To accept a word that a finding names, run `tilde ignore <word>`.
 
