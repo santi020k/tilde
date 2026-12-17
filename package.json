@@ -1,0 +1,22 @@
+{
+  "name": "@tilde/repository",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "commit": "commitprompt",
+    "hooks:install": "quality hooks install",
+    "lint": "pawl check",
+    "lint:fix": "pawl fix",
+    "quality": "quality check"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@santi020k/commitprompt": "2.0.0",
+    "@santi020k/pawl": "1.0.0",
+    "@santi020k/pawl-policy": "1.0.0"
+  },
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=22.23.4"
+  }
+}

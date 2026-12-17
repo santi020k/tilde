@@ -1,18 +1,117 @@
 ---
+import { ClientRouter, fade } from "astro:transitions";
 import { SkipLink, ThemeToggle } from "@santi020k/lumen-astro";
 import UIPrimitives from "@santi020k/lumen-astro/runtime";
+import MetadataHead from "@santi020k/og/astro/head";
+import {
+  articleSchema,
+  breadcrumbSchema,
+  composeJsonLd,
+  offerSchema,
+  organizationSchema,
+  serializeJsonLd,
+  softwareApplicationSchema,
+  webSiteSchema,
+} from "@santi020k/og/schema";
+import { defineSite } from "@santi020k/og/site";
 import Wordmark from "../components/Wordmark.astro";
+import { getSocialImage } from "../lib/social-image";
 import "../styles/global.css";
 
 interface Props {
   title: string;
   description: string;
+  /** `article` marks documentation pages as a TechArticle. */
+  pageType?: "article" | "website";
+  /** Keeps a page, like the 404 page, out of search results. */
+  noindex?: boolean;
 }
 
-const { title, description } = Astro.props;
-const canonical = new URL(Astro.url.pathname, Astro.site);
-const image = new URL("/og.png", Astro.site);
+const { title, description, pageType = "website", noindex = false } = Astro.props;
+const siteUrl = Astro.site ?? new URL("https://tilde.santi020k.com");
+const canonical = new URL(Astro.url.pathname, siteUrl);
+const card = getSocialImage(Astro.url.pathname);
+const socialImage = new URL(card.url, siteUrl);
 const repository = "https://github.com/santi020k/tilde";
+
+const softwareId = new URL("/#software", siteUrl).href;
+const publisher = organizationSchema({
+  id: new URL("/#publisher", siteUrl).href,
+  name: "Santiago Molina",
+  url: "https://santi020k.com",
+});
+const website = webSiteSchema({
+  description: "A spell checker that reads code.",
+  id: new URL("/#website", siteUrl).href,
+  inLanguage: "en",
+  name: "tilde",
+  publisher,
+  url: new URL("/", siteUrl),
+});
+const software = softwareApplicationSchema(
+  {
+    applicationCategory: "DeveloperApplication",
+    author: publisher,
+    description: "A fast spell checker for source code and documentation, with its dictionaries built in.",
+    downloadUrl: `${repository}/releases`,
+    id: softwareId,
+    isAccessibleForFree: true,
+    name: "tilde",
+    offers: offerSchema({ currency: "USD", price: 0 }),
+    operatingSystem: ["Linux", "macOS", "Windows"],
+    url: new URL("/", siteUrl),
+  },
+  {
+    applicationSubCategory: "Spell checker",
+    codeRepository: repository,
+    license: "https://opensource.org/license/mit",
+  },
+);
+const article =
+  pageType === "article"
+    ? articleSchema(
+        {
+          description,
+          headline: title,
+          id: `${canonical.href}#article`,
+          inLanguage: "en",
+          isPartOf: website,
+          name: title,
+          type: "TechArticle",
+          url: canonical,
+        },
+        { about: { "@id": softwareId, "@type": "SoftwareApplication" }, mainEntityOfPage: canonical.href },
+      )
+    : undefined;
+const breadcrumbs =
+  pageType === "article"
+    ? breadcrumbSchema([
+        { name: "tilde", url: new URL("/", siteUrl) },
+        { name: title, url: canonical },
+      ])
+    : undefined;
+const structuredData = serializeJsonLd(composeJsonLd(publisher, website, software, article, breadcrumbs));
+
+const site = defineSite({
+  locale: "en_US",
+  publicImagePath: "/og/pages",
+  siteName: "tilde",
+  siteUrl,
+  twitter: { creator: "@santi020k", site: "@santi020k" },
+});
+const page = site.page({
+  ...(pageType === "article" ? { article: { section: "Documentation" } } : {}),
+  authors: ["Santiago Molina"],
+  canonical,
+  description,
+  image: { alt: card.alt, type: "image/webp", url: socialImage },
+  pathname: Astro.url.pathname,
+  robots: noindex
+    ? { index: false, follow: true }
+    : { index: true, maxImagePreview: "large", maxSnippet: -1, maxVideoPreview: -1 },
+  title,
+  type: pageType,
+});
 ---
 
 <!doctype html>
@@ -20,27 +119,22 @@ const repository = "https://github.com/santi020k/tilde";
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<title>{title}</title>
-		<meta name="description" content={description} />
-		<link rel="canonical" href={canonical} />
+		<MetadataHead {page} site={site.options} />
+		<meta name="color-scheme" content="light dark" />
+		<link rel="sitemap" href="/sitemap-index.xml" />
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<meta name="theme-color" content="#2442ff" />
-		<meta property="og:type" content="website" />
-		<meta property="og:site_name" content="tilde" />
-		<meta property="og:title" content={title} />
-		<meta property="og:description" content={description} />
-		<meta property="og:url" content={canonical} />
-		<meta property="og:image" content={image} />
-		<meta property="og:image:width" content="1200" />
-		<meta property="og:image:height" content="630" />
-		<meta property="og:image:alt" content="tilde: a spell checker that reads code" />
-		<meta name="twitter:card" content="summary_large_image" />
-		<script is:inline>
+		<script is:inline type="application/ld+json" set:html={structuredData} />
+		<ClientRouter />
+		<script is:inline data-astro-rerun>
 			(() => {
-				let theme = null;
-				try { theme = localStorage.getItem('tilde-theme'); } catch { /* Storage may be unavailable. */ }
+				// Keep the theme picked on the last page while the router swaps pages.
+				let theme = document.documentElement.dataset.theme;
+				if (theme !== 'light' && theme !== 'dark') {
+					try { theme = localStorage.getItem('tilde-theme'); } catch { /* Storage may be unavailable. */ }
+				}
 				document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
 					? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 			})();
@@ -60,7 +154,7 @@ const repository = "https://github.com/santi020k/tilde";
 			</header>
 			<slot name="field" />
 		</div>
-		<main id="main" tabindex="-1"><slot /></main>
+		<main id="main" tabindex="-1" transition:name="tilde-content" transition:animate={fade({ duration: "180ms" })}><slot /></main>
 		<footer class="site-footer">
 			<div class="page footer-row">
 				<p class="entry"><dfn>tilde</dfn> <span class="part">noun</span> The sign <b>~</b>. In a dictionary, it stands for the word being defined. Under a word, a row of them means: look again.</p>

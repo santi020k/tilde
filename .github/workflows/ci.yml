@@ -60,5 +60,13 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - name: Lint and format with pawl
+        run: pnpm exec pawl check --ci --format github
+        working-directory: .
       - run: pnpm check
+      - name: Astro Doctor
+        run: pnpm run doctor
+      - name: Check that the committed Open Graph cards are current
+        run: pnpm exec santi-og check --config scripts/generate-og-images.mjs
+      # Generates the Open Graph cards, builds, and audits the built site.
       - run: pnpm build

@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://tilde.santi020k.com/sitemap-index.xml

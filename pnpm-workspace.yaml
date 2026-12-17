@@ -1,0 +1,10 @@
+packages:
+  - site
+
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - "@santi020k/commitprompt@2.0.0"

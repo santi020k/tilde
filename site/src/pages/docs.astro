@@ -1,11 +1,14 @@
 ---
-import { Content, getHeadings } from "../content/docs.md";
+import { getEntry, render } from "astro:content";
 import Layout from "../layouts/Layout.astro";
 
-const headings = getHeadings().filter((heading) => heading.depth === 2);
+const entry = await getEntry("docs", "docs");
+if (!entry) throw new Error("src/content/docs.md is missing.");
+const { Content, headings: allHeadings } = await render(entry);
+const headings = allHeadings.filter((heading) => heading.depth === 2);
 ---
 
-<Layout title="tilde documentation" description="Install tilde, configure it with tilde.toml, choose dictionaries, and run it in CI.">
+<Layout title="tilde documentation" description="Install tilde, configure it with tilde.toml, choose dictionaries, and run it in CI." pageType="article">
 	<div slot="field" class="page title"><h1>Documentation</h1></div>
 	<div class="page columns">
 		<nav aria-label="On this page">

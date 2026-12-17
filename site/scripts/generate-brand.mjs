@@ -97,7 +97,16 @@ await Promise.all([
       front: cobalt,
     }),
   ),
-  sharp(Buffer.from(icon(0))).resize(180).png().toFile(fileURLToPath(new URL("apple-touch-icon.png", site))),
-  sharp(Buffer.from(icon(15))).resize(512).png().toFile(fileURLToPath(new URL("icon-512.png", site))),
-  sharp(Buffer.from(social)).resize(1200).png({ palette: true }).toFile(fileURLToPath(new URL("og.png", site))),
+  sharp(Buffer.from(icon(0)))
+    .resize(180)
+    .png()
+    .toFile(fileURLToPath(new URL("apple-touch-icon.png", site))),
+  sharp(Buffer.from(icon(15)))
+    .resize(512)
+    .png()
+    .toFile(fileURLToPath(new URL("icon-512.png", site))),
+  sharp(Buffer.from(social))
+    .resize(1200)
+    .png({ palette: true })
+    .toFile(fileURLToPath(new URL("og.png", site))),
 ]);

@@ -1,0 +1,22 @@
+{
+  "extends": ["@santi020k/pawl-policy"],
+  "engine": "biome",
+  "formatter": "biome",
+  "style": {
+    "indent": 2,
+    "quotes": "double",
+    "semicolons": true,
+    "trailingCommas": "all",
+    "arrowParens": "always",
+    "lineWidth": 120
+  },
+  "ignore": ["site/public/og/manifest.json", "site/src/demo/**", "tests/fixtures/**"],
+  "overrides": [
+    {
+      "files": ["site/**/*.astro", "site/src/content.config.ts"],
+      "rules": {
+        "import/no-unresolved": "off"
+      }
+    }
+  ]
+}

@@ -4,14 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "audit:og": "santi-og audit --config og.audit.config.mjs",
     "brand": "node scripts/generate-brand.mjs",
-    "build": "astro build",
+    "build": "pnpm generate:og && astro build && pnpm audit:og",
     "check": "astro check",
     "demo": "node scripts/generate-demo.mjs",
     "dev": "astro dev",
+    "doctor": "astro-doctor --fail-on warning",
+    "generate:og": "santi-og generate --config scripts/generate-og-images.mjs",
     "preview": "astro preview"
   },
   "dependencies": {
+    "@astrojs/sitemap": "3.7.8",
     "@fontsource-variable/atkinson-hyperlegible-mono": "^5.2.0",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.2.0",
     "@fontsource/barlow": "^5.3.1",
@@ -20,6 +24,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@santi020k/astro-doctor": "2.0.0",
+    "@santi020k/og": "1.2.2",
     "opentype.js": "^2.0.2",
     "sharp": "0.35.5",
     "typescript": "^6.0.3",

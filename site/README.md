@@ -5,12 +5,21 @@ The homepage and documentation for tilde, built with Astro and
 
 ```sh
 pnpm install
-pnpm dev      # local development
-pnpm check    # type checks
-pnpm build    # writes dist/
-pnpm brand    # redraws every logo file
-pnpm demo     # records tilde's report for the homepage sample
+pnpm dev          # local development
+pnpm check        # type checks
+pnpm run doctor   # Astro Doctor, which fails on warnings
+pnpm build        # draws the Open Graph cards, writes dist/, and audits it
+pnpm generate:og  # redraws the Open Graph cards only
+pnpm brand        # redraws every logo file
+pnpm demo         # records tilde's report for the homepage sample
 ```
+
+Each page has its own Open Graph card, drawn by [`@santi020k/og`](https://og.santi020k.com) from
+`scripts/generate-og-images.mjs` into `public/og/`. Commit the cards with the change that alters them:
+CI fails when they are out of date. A new page needs an entry in that script.
+
+From the repository root, `pnpm lint` runs [pawl](https://pawl.santi020k.com), `pnpm commit` writes
+a Conventional Commit with commitprompt, and `quality check` runs every check, Rust included.
 
 `pnpm demo` needs `cargo build --release` first. Run it after a change to
 `src/demo/cache.rs` or to the checker. The documentation is `src/content/docs.md`, so keep it in

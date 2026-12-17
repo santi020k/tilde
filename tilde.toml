@@ -42,3 +42,8 @@ words = [
   "wordmark",
   "workerd",
 ]
+
+# Tools the repository runs on itself.
+[[overrides]]
+files = ["package.json", "quality.yml", "site/README.md"]
+words = ["commitprompt"]

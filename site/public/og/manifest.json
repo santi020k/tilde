@@ -1,0 +1,46 @@
+{
+  "generatorVersion": "1.2.2",
+  "routes": {
+    "/": {
+      "alt": "A spell checker that reads code. — tilde",
+      "description": "One fast binary that finds misspelled words in source files and docs, even inside names.",
+      "images": [
+        {
+          "format": "webp",
+          "height": 630,
+          "output": "index.webp",
+          "primary": true,
+          "url": "/og/pages/index.webp?v=b7a73e303e0d",
+          "version": "b7a73e303e0d",
+          "width": 1200
+        }
+      ],
+      "pathname": "/",
+      "schemaTypes": [
+        "SoftwareApplication"
+      ],
+      "title": "A spell checker that reads code."
+    },
+    "/docs/": {
+      "alt": "Documentation — tilde",
+      "description": "Install tilde, configure it with tilde.toml, choose dictionaries and languages, and run it in CI.",
+      "images": [
+        {
+          "format": "webp",
+          "height": 630,
+          "output": "docs.webp",
+          "primary": true,
+          "url": "/og/pages/docs.webp?v=c54550c41b34",
+          "version": "c54550c41b34",
+          "width": 1200
+        }
+      ],
+      "pathname": "/docs/",
+      "schemaTypes": [
+        "TechArticle"
+      ],
+      "title": "Documentation"
+    }
+  },
+  "version": 1
+}

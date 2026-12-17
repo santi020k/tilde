@@ -1,7 +1,15 @@
+# yaml-language-server: $schema=https://quality.santi020k.com/quality.schema.json
+# quality.yml — one code-quality workflow for tilde and its website
 version: 1
 tools:
   cargo-fmt: { enabled: true, required: true }
   cargo-clippy: { enabled: true, required: true }
+  astro-check: { enabled: true, required: true }
+  santi-og: { enabled: true, required: true }
+  # pawl runs Biome with the shared policy, so the task below owns JavaScript lint and format.
+  eslint: { enabled: false }
+  prettier: { enabled: false }
+  biome: { enabled: false }
 tasks:
   test:
     name: Tests
@@ -14,3 +22,29 @@ tasks:
     args: [run, --quiet, --locked, --, check, --format, github]
     parser: github-annotations
     required: true
+  pawl:
+    name: Shared JavaScript and documentation policy
+    command: pnpm
+    args: [--silent, exec, pawl, check, --ci, --format, json]
+    parser: pawl-json
+    required: true
+  astro-doctor:
+    name: Astro Doctor
+    command: pnpm
+    args: [--silent, exec, astro-doctor, --require-files, --format, github, --no-telemetry, --fail-on, warning]
+    working_directory: site
+    required: true
+    extensions: [astro]
+    config_files: [package.json, astro.config.mjs, doctor.config.mjs]
+    parser: github-annotations
+hooks:
+  commit-msg:
+    steps:
+      - args:
+          - exec
+          - commitprompt
+          - validate
+          - --input
+        command: pnpm
+        name: Validate commit message with Commitprompt
+        pass_hook_args: true
