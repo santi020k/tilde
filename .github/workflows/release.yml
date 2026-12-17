@@ -250,7 +250,7 @@ jobs:
     if: needs.prepare.outputs.publish == 'true'
     needs: [prepare, npm, npm-test]
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: npm
       url: https://www.npmjs.com/package/@santi020k/tilde
@@ -298,9 +298,12 @@ jobs:
       - name: Install the published package
         run: |
           version=${TAG#v}
-          # The registry can take a moment to serve a new version.
-          for _ in $(seq 1 12); do
-            if output=$(npm exec --yes --package "@santi020k/tilde@$version" -- tilde --version); then
+          # npm takes a few minutes to process a new version: the placeholders took about three. A
+          # try before the binaries are served can leave an install without one in npx's cache, so
+          # each try starts with an empty cache and fresh metadata.
+          for _ in $(seq 1 60); do
+            rm -rf "$(npm config get cache)/_npx"
+            if output=$(npm exec --yes --prefer-online --package "@santi020k/tilde@$version" -- tilde --version); then
               test "$output" = "tilde $version"
               exit 0
             fi
