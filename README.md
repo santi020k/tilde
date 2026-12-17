@@ -261,8 +261,8 @@ finds words on:
 | `working-directory` | `.`                     | Where to run tilde                                      |
 | `languages`         | `true`                  | Install and cache the languages that `tilde.toml` names |
 
-Its output `version` is the version it installed. Elsewhere, install tilde and run the same
-commands:
+Its output `version` is the version it installed. `santi020k/tilde@v1` follows the latest 1.x
+release instead of one version. Elsewhere, install tilde and run the same commands:
 
 ```sh
 curl -fsSL https://tilde.santi020k.com/install.sh | sh -s -- v0.6.0
