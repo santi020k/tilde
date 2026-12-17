@@ -1,5 +1,6 @@
 //! A fast spell checker for source code and documentation.
 
+mod cache;
 mod check;
 mod config;
 mod dictionary;
@@ -19,6 +20,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
+use crate::cache::Cache;
 use crate::check::Rule;
 use crate::config::{Config, Rules};
 use crate::language::{Known, Store};
@@ -102,6 +104,14 @@ struct Target {
     /// current directory
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Check only the files that changed since the last run with the cache, and reuse the results
+    /// of the rest
+    #[arg(long)]
+    cache: bool,
+    /// Keep the cache in this file, or in a directory, instead of TILDE_CACHE_DIR. Turns on
+    /// `--cache`
+    #[arg(long, value_name = "PATH")]
+    cache_location: Option<PathBuf>,
 }
 
 impl Target {
@@ -121,8 +131,29 @@ impl Target {
         };
         let root = root.to_path_buf();
         let mut rules = Rules::compile(config, root)?;
-        rules.inputs.extend(file);
-        let report = run::run(&rules, &directory, &self.paths)?;
+        rules.inputs.extend(file.clone());
+        // The results are the same without the cache, so a cache that cannot work only says so.
+        let cache = (self.cache || self.cache_location.is_some())
+            .then(|| {
+                Cache::open(
+                    self.cache_location.as_deref(),
+                    &directory,
+                    &rules.root,
+                    file.as_deref(),
+                    &rules.inputs,
+                )
+            })
+            .transpose()
+            .unwrap_or_else(|error| {
+                eprintln!("note: running without the cache: {error:#}");
+                None
+            });
+        let report = run::run(&rules, &directory, &self.paths, cache.as_ref())?;
+        if let Some(cache) = cache {
+            if let Err(error) = cache.save() {
+                eprintln!("note: {error:#}");
+            }
+        }
         Ok((rules, report))
     }
 }
