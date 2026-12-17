@@ -97,6 +97,34 @@ impl Trie {
         self.walk(ROOT, &mut String::new(), visit);
     }
 
+    /// Visits the parts of every word, as `is_separator` splits them, and marks the parts that only
+    /// occur in compounds: `x+` starts one, `+x+` continues it, and `+x` ends it.
+    ///
+    /// A list may file every noun after every article. What follows a separator is visited once for
+    /// all the words that share it, because visiting each word could take minutes.
+    ///
+    /// `visit` learns whether a part is a whole word. Whole words arrive sorted.
+    pub fn for_each_part(
+        &self,
+        is_separator: &impl Fn(char) -> bool,
+        visit: &mut impl FnMut(&str, bool),
+    ) {
+        let mut parts = Parts {
+            trie: self,
+            is_separator,
+            visit,
+            completes: vec![None; self.nodes.len()],
+            seen: vec![false; self.nodes.len()],
+            starts: vec![ROOT],
+        };
+        while let Some(start) = parts.starts.pop() {
+            parts.walk(start, start == ROOT, &mut String::new());
+        }
+        if let Some(start) = self.nodes[ROOT as usize].child('+') {
+            parts.walk_joined(start, &mut "+".to_owned());
+        }
+    }
+
     fn walk(&self, node: u32, word: &mut String, visit: &mut impl FnMut(&str)) {
         let node = &self.nodes[node as usize];
         if node.end {
@@ -107,6 +135,95 @@ impl Trie {
             self.walk(*next, word, visit);
             word.pop();
         }
+    }
+}
+
+struct Parts<'a, S, V> {
+    trie: &'a Trie,
+    is_separator: &'a S,
+    visit: &'a mut V,
+    /// Whether a word without `+` ends at or below each node, once that is known.
+    completes: Vec<Option<bool>>,
+    seen: Vec<bool>,
+    /// The nodes after separators that are still to visit.
+    starts: Vec<u32>,
+}
+
+impl<S: Fn(char) -> bool, V: FnMut(&str, bool)> Parts<'_, S, V> {
+    fn walk(&mut self, node: u32, is_start_of_word: bool, part: &mut String) {
+        let trie = self.trie;
+        let node = &trie.nodes[node as usize];
+        if node.end && !part.is_empty() {
+            (self.visit)(part, is_start_of_word);
+        }
+        for &(character, next) in &node.children {
+            match character {
+                // `~` marks a form without case or accents, and `!` a forbidden word.
+                '~' | '!' if is_start_of_word && part.is_empty() => {}
+                '+' | '*' => {
+                    if is_start_of_word && !part.is_empty() && trie.nodes[next as usize].end {
+                        part.push('+');
+                        (self.visit)(part, false);
+                        part.pop();
+                    }
+                }
+                _ if (self.is_separator)(character) => {
+                    if !self.completes(next) {
+                        continue;
+                    }
+                    if !part.is_empty() {
+                        (self.visit)(part, false);
+                    }
+                    if !std::mem::replace(&mut self.seen[next as usize], true) {
+                        self.starts.push(next);
+                    }
+                }
+                _ => {
+                    part.push(character);
+                    self.walk(next, is_start_of_word, part);
+                    part.pop();
+                }
+            }
+        }
+    }
+
+    /// Visits what may follow `+`, leaving out parts with separators.
+    fn walk_joined(&mut self, node: u32, part: &mut String) {
+        let trie = self.trie;
+        let node = &trie.nodes[node as usize];
+        if node.end && part.len() > 1 {
+            (self.visit)(part, false);
+        }
+        for &(character, next) in &node.children {
+            if character == '+' {
+                if part.len() > 1 && trie.nodes[next as usize].end {
+                    part.push('+');
+                    (self.visit)(part, false);
+                    part.pop();
+                }
+            } else if character != '*' && !(self.is_separator)(character) {
+                part.push(character);
+                self.walk_joined(next, part);
+                part.pop();
+            }
+        }
+    }
+
+    fn completes(&mut self, node: u32) -> bool {
+        if let Some(known) = self.completes[node as usize] {
+            return known;
+        }
+        // A malformed trie may loop back here.
+        self.completes[node as usize] = Some(false);
+        let trie = self.trie;
+        let current = &trie.nodes[node as usize];
+        let completes = current.end
+            || current
+                .children
+                .iter()
+                .any(|&(character, next)| !matches!(character, '+' | '*') && self.completes(next));
+        self.completes[node as usize] = Some(completes);
+        completes
     }
 }
 
@@ -173,6 +290,11 @@ impl Builder {
                 },
                 other => self.insert(other),
             }
+        }
+        // In order, a walk visits words sorted, so most need no sorting afterwards.
+        for node in &mut self.nodes {
+            node.children
+                .sort_unstable_by_key(|(character, _)| *character);
         }
         Ok(Trie { nodes: self.nodes })
     }
@@ -268,6 +390,18 @@ impl Builder {
     }
 }
 
+/// Writes words as a trie, stepping back to the root after each one.
+#[cfg(test)]
+pub fn encode(words: &[&str]) -> String {
+    let mut text = "TrieXv3\nbase=10\n__DATA__\n".to_owned();
+    for word in words {
+        text.push_str(word);
+        text.push('$');
+        text.push_str(&"<".repeat(word.chars().count() - 1));
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +438,24 @@ mod tests {
         let word = "a".repeat(levels as usize);
         assert!(trie.contains_folded(&word, fold));
         assert!(!trie.contains_folded(&format!("{word}b"), fold));
+    }
+
+    #[test]
+    fn visits_parts_and_marks_the_ones_in_compounds() {
+        let text = encode(&[
+            "l'eau", "l'arc", "un'eau", "~eau", "!no", "gas+", "+stof", "+stof+", "+en", "a-b+",
+        ]);
+        let trie = Trie::parse(&text).unwrap();
+        let mut parts = Vec::new();
+        trie.for_each_part(&|character| !character.is_alphabetic(), &mut |part, _| {
+            parts.push(part.to_owned());
+        });
+        parts.sort();
+        parts.dedup();
+        assert_eq!(
+            parts,
+            ["+en", "+stof", "+stof+", "arc", "eau", "gas+", "l", "un"]
+        );
     }
 
     #[test]

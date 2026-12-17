@@ -187,11 +187,14 @@ pub fn import(path: &Path) -> Result<(Config, Vec<String>)> {
         }
     }
 
-    // cspell's `caseSensitive` covers accents too. These packages turn it on when the
+    // cspell's `caseSensitive` covers accents too. Some packages turn it on when the
     // configuration names their language.
-    let is_strict = languages
-        .iter()
-        .any(|id| matches!(id.as_str(), "es" | "fr" | "pt-br"));
+    let is_strict = languages.iter().any(|id| {
+        language::find(id).is_some_and(|known| match known {
+            Known::Installable(language) => language.requires_accents_in_cspell,
+            Known::BuiltIn(_) => false,
+        })
+    });
     let case_settings: Vec<bool> = source
         .language_settings
         .iter()
@@ -636,7 +639,7 @@ mod tests {
                 "languageSettings": [{"languageId": "markdown", "dictionaries": ["x"]}],
                 "overrides": [{
                     "filename": "es.json",
-                    "language": "en-GB,es,fr,de",
+                    "language": "en-GB,es,fr,ru",
                     "ignoreRegExpList": ["/\"slug\": \"[a-z\\d-]+\"/g"],
                     "enabled": false
                 }]
@@ -664,7 +667,7 @@ mod tests {
                 "`dictionaries` in the language settings for `markdown` was not carried over"
                     .to_owned(),
                 format!("`enabled` in {place} was not carried over"),
-                format!("tilde does not have the language `de` in {place}"),
+                format!("tilde does not have the language `ru` in {place}"),
                 "named pattern `urls` was not carried over".to_owned(),
             ]
         );
@@ -819,6 +822,19 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_accent_policy_of_each_language_package() {
+        let require_accents = |languages: &str| {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("cspell.config.yaml");
+            std::fs::write(&path, format!("language: {languages}\n")).unwrap();
+            import(&path).unwrap().0.require_accents
+        };
+        // German's package turns on `caseSensitive`, and Swedish's does not.
+        assert!(require_accents("en,de"));
+        assert!(!require_accents("en,sv"));
+    }
+
+    #[test]
     fn carries_over_whether_spanish_needs_its_accents() {
         let require_accents = |settings: &str| {
             let temp = tempfile::tempdir().unwrap();
@@ -856,7 +872,7 @@ mod tests {
         std::fs::write(
             &path,
             r#"{
-                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-de-de"],
+                "import": ["@cspell/dict-fr-fr/cspell-ext.json", "@cspell/dict-ru_ru"],
                 "overrides": [
                     {"filename": "fr/**", "dictionaries": ["fr-fr", "python"]},
                     {"filename": "b/**", "language": "en"}
@@ -872,6 +888,6 @@ mod tests {
         );
         assert_eq!(config.overrides[0].use_dictionaries, ["python"]);
         assert_eq!(config.overrides[1].languages, None);
-        assert_eq!(notes[0], "import `@cspell/dict-de-de` was not followed");
+        assert_eq!(notes[0], "import `@cspell/dict-ru_ru` was not followed");
     }
 }

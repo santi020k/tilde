@@ -6,7 +6,7 @@ version=${2:-latest}
 
 usage() {
     echo "Usage: install.sh OWNER/REPOSITORY [VERSION]" >&2
-    echo "Example: install.sh santi020k/tilde v0.3.0" >&2
+    echo "Example: install.sh santi020k/tilde v0.4.0" >&2
     exit 2
 }
 

@@ -182,21 +182,19 @@ fn installed_languages_apply_where_they_are_named() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Spanish; run `tilde install`"));
 
     write(temp.path(), "words.txt", "código\n");
-    let store = cache.path().join("languages/1");
+    let store = cache.path().join("languages/2");
     std::fs::create_dir_all(&store).unwrap();
-    for name in ["es-3.0.10.fst", "es-3.0.10-unaccented.fst"] {
-        let output = store.join(name);
-        let compiled = tilde(
-            temp.path(),
-            &[
-                "compile-dictionary",
-                "--output",
-                output.to_str().unwrap(),
-                "words.txt",
-            ],
-        );
-        assert!(compiled.status.success());
-    }
+    let output = store.join("es-3.0.10.fst");
+    let compiled = tilde(
+        temp.path(),
+        &[
+            "compile-dictionary",
+            "--output",
+            output.to_str().unwrap(),
+            "words.txt",
+        ],
+    );
+    assert!(compiled.status.success());
     assert_eq!(check("es/a.md").status.code(), Some(0));
     assert_eq!(check("es/b.md").status.code(), Some(1));
     assert_eq!(check("a.md").status.code(), Some(1));
@@ -260,6 +258,52 @@ fn installs_every_language() {
         ("it", "Dell'acqua, quest'anno, perché la città è più bella."),
         ("pt", "O utilizador descarrega o dicionário e as ações."),
         ("pt-br", "O usuário baixa o dicionário e as ações."),
+        (
+            "cs",
+            "Uživatel přidá jazyk a zkontroluje nastavení programu.",
+        ),
+        (
+            "da",
+            "Brugeren tilføjer et sprog og kontrollerer sprogindstillingerne.",
+        ),
+        (
+            "de",
+            "Der Benutzer fügt eine Sprache hinzu und überprüft die Spracheinstellungen.",
+        ),
+        (
+            "de-at",
+            "Im Jänner kauft der Benutzer Topfen, Kren und Karfiol.",
+        ),
+        ("eo", "La uzanto aldonas lingvon kaj kontrolas la agordojn."),
+        ("fi", "Käyttäjä lisää kielen ja tarkistaa asetukset."),
+        (
+            "gl",
+            "O usuario engade unha lingua e comproba a configuración.",
+        ),
+        ("hr", "Korisnik dodaje jezik i provjerava postavke."),
+        (
+            "id",
+            "Pengguna menambahkan bahasa dan memeriksa pengaturan.",
+        ),
+        ("lv", "Lietotājs pievieno valodu un pārbauda iestatījumus."),
+        (
+            "nb",
+            "Brukeren legger til et språk og kontrollerer språkinnstillingene.",
+        ),
+        (
+            "nl",
+            "De gebruiker voegt een taal toe en controleert de taalinstellingen.",
+        ),
+        ("pl", "Użytkownik dodaje język i sprawdza ustawienia."),
+        ("ro", "Utilizatorul adaugă o limbă și verifică setările."),
+        ("sk", "Používateľ pridá jazyk a skontroluje nastavenia."),
+        ("sl", "Uporabnik doda jezik in preveri nastavitve."),
+        ("sr-latn", "Korisnik dodaje jezik i proverava podešavanja."),
+        (
+            "sv",
+            "Användaren lägger till ett språk och kontrollerar språkinställningarna.",
+        ),
+        ("tr", "Kullanıcı bir dil ekler ve IŞIK ayarlarını İnceler."),
     ] {
         // tilde: enable
         write(temp.path(), "tilde.toml", "languages = []\n");

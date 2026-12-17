@@ -1,9 +1,14 @@
 //! Corrections one edit away from an unknown word.
 
 use crate::config::Scope;
-use crate::dictionary::Dictionary;
+use crate::dictionary::unaccented;
 
-const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzáéíóúüñàèìòùâêîôûãõäëïöç";
+/// The letters of every installable language.
+const LETTERS: &str = concat!(
+    "abcdefghijklmnopqrstuvwxyz",
+    // tilde: disable-next-line
+    "áàâãäåāăąćčçďđéèêëēėęěğíìîïīįıķĺļľłńņňñóòôõöőøŕřśšşșťţțúùûüūůűųýÿźżžæœß",
+);
 const LIMIT: usize = 3;
 
 /// Closest first: swapped letters and accents, then missing, extra, and wrong letters.
@@ -16,7 +21,7 @@ pub fn suggest(word: &str, scope: &Scope<'_>) -> Vec<String> {
             && scope
                 .dictionaries
                 .iter()
-                .any(|dictionary| Dictionary::contains(dictionary, &candidate, &candidate))
+                .any(|dictionary| dictionary.contains_in_full(&candidate, &candidate))
         {
             found.push(candidate);
         }
@@ -29,7 +34,7 @@ pub fn suggest(word: &str, scope: &Scope<'_>) -> Vec<String> {
     }
     for index in 0..letters.len() {
         for accented in accents(letters[index]) {
-            consider(replaced(&letters, index, *accented));
+            consider(replaced(&letters, index, accented));
         }
     }
     for index in 1..=letters.len() {
@@ -64,17 +69,11 @@ fn replaced(letters: &[char], index: usize, letter: char) -> String {
     candidate.into_iter().collect()
 }
 
-const fn accents(letter: char) -> &'static [char] {
-    match letter {
-        'a' => &['á', 'à', 'â', 'ã', 'ä'],
-        'e' => &['é', 'è', 'ê', 'ë'],
-        'i' => &['í', 'ì', 'î', 'ï'],
-        'o' => &['ó', 'ò', 'ô', 'õ', 'ö'],
-        'u' => &['ú', 'ü', 'ù', 'û'],
-        'c' => &['ç'],
-        'n' => &['ñ'],
-        _ => &[],
-    }
+/// The letters that are `letter` with an accent, like `č` and `ç` for `c`.
+fn accents(letter: char) -> impl Iterator<Item = char> {
+    LETTERS
+        .chars()
+        .filter(move |accented| !accented.is_ascii() && unaccented(*accented) == letter)
 }
 
 fn match_case(word: &str, shout: bool) -> String {
