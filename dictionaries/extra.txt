@@ -90,6 +90,7 @@ llms
 lockfile
 lockfiles
 lproj
+makefiles
 matchfile
 metafile
 miniflare

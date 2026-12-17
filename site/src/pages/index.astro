@@ -12,23 +12,26 @@ const waves = (value: number) => Math.round(value / seconds.tilde);
 
 const dictionaries = [
   ["web, npm", "JavaScript, TypeScript, JSON, YAML, Markdown, HTML, Astro, Vue, Svelte"],
-  ["web", "CSS, SCSS, Less, XML"],
+  ["web", "CSS, Sass, Less, SVG, XML"],
   ["rust", "Rust, TOML"],
   ["swift", "Swift, Objective-C"],
-  ["kotlin", "Kotlin, Java, Gradle"],
-  ["python", "Python"],
+  ["kotlin", "Kotlin, Java, Gradle, Groovy"],
+  ["python", "Python, Jupyter"],
+  ["go", "Go"],
+  ["cpp", "C, C++, CUDA"],
+  ["dotnet", "C#, F#, Visual Basic"],
+  ["php, ruby, sql", "PHP, Ruby, SQL"],
   ["shell", "sh, Bash, Zsh, fish"],
 ];
 
-const workflow = `- run: tilde check --format github`;
+const workflow = `- uses: santi020k/tilde@v0.5.0`;
 const quality = `tasks:
   spelling:
     name: Tilde
     command: tilde
     args: [check, --format, github]
     parser: github-annotations
-    required: true
-    inputs: ["."]`;
+    required: true`;
 ---
 
 <Layout title="tilde: a spell checker that reads code" description="tilde finds misspelled words in source code and documentation. It is one fast binary with its dictionaries built in, for your terminal and CI.">
@@ -77,8 +80,8 @@ const quality = `tasks:
 	<section class="page split" aria-labelledby="dictionaries">
 		<div>
 			<h2 id="dictionaries">It knows which language it is reading</h2>
-			<p>English and common software terms always apply. The file extension adds the rest, so <code>kwargs</code> is fine in Python. You can add your own words, word lists, and cspell dictionaries.</p>
-			<p><a href="/docs/#configuration">Configure tilde</a></p>
+			<p>English and common software terms always apply. The file extension adds the rest, so <code>kwargs</code> is fine in Python. Dart, Lua, LaTeX, Terraform, and eight more have their own too. You can add your own words, word lists, and cspell dictionaries.</p>
+			<p><a href="/docs/#dictionaries">See every dictionary</a></p>
 		</div>
 		<table>
 			<thead><tr><th scope="col">Dictionary</th><th scope="col">Files</th></tr></thead>
@@ -93,7 +96,7 @@ const quality = `tasks:
 			<p>tilde is made to run inside <a href="https://quality.santi020k.com">quality</a>, next to your linters and type checks.</p>
 		</div>
 		<div class="examples">
-			<figure><figcaption>GitHub Actions, once tilde is installed</figcaption><pre class="code" tabindex="0"><code>{workflow}</code></pre></figure>
+			<figure><figcaption>GitHub Actions</figcaption><pre class="code" tabindex="0"><code>{workflow}</code></pre></figure>
 			<figure><figcaption>quality.yml</figcaption><pre class="code" tabindex="0"><code>{quality}</code></pre></figure>
 		</div>
 	</section>
