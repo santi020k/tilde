@@ -46,6 +46,36 @@ jobs:
       - name: Install every language from the npm registry
         run: cargo test --release --locked -- --ignored
 
+  action:
+    name: Action on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        runner: [ubuntu-22.04, macos-15, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # A project that names Spanish, checked by the latest release, since this version may not
+      # be published yet.
+      - name: Write a project to check
+        shell: bash
+        run: |
+          mkdir action-test
+          printf 'languages = ["en", "es"]\n' > action-test/tilde.toml
+          printf 'Read the código.\n' > action-test/README.md
+      - id: tilde
+        uses: ./
+        with:
+          version: latest
+          working-directory: action-test
+      - name: Check that tilde is on the path
+        shell: bash
+        env:
+          VERSION: ${{ steps.tilde.outputs.version }}
+        run: test "$(tilde --version | tr -d '\r')" = "tilde $VERSION"
+
   release:
     name: Versions and change files
     runs-on: ubuntu-22.04
